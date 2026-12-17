@@ -23,13 +23,17 @@ def tap(n):
 def label(t): return lambda n:n.get("text","").strip().casefold()==t.strip().casefold()
 try:
     adb("install","-r","app/build/outputs/apk/debug/app-debug.apk")
+    shell("input","keyevent","KEYCODE_WAKEUP")
+    shell("wm","dismiss-keyguard")
+    shell("am","force-stop","com.google.android.apps.nexuslauncher")
     shell("am","start","-W","-n","com.droidpilot/.MainActivity")
     find(label("Open Accessibility settings"))
     print("PASS: app starts",flush=True)
     # Test-only emulator setup; the distributed APK requires manual consent.
     shell("settings","put","secure","enabled_accessibility_services","com.droidpilot/com.droidpilot.PilotService")
     shell("settings","put","secure","accessibility_enabled","1")
-    shell("input","keyevent","KEYCODE_HOME")
+    # Use a deterministic foreground app instead of the unstable Pixel Launcher.
+    shell("am","start","-W","-a","android.settings.DEVICE_INFO_SETTINGS")
     # Locate only the named overlay window, never a launcher or app window.
     def overlay_frame(title):
         until=time.monotonic()+40
@@ -61,11 +65,11 @@ try:
     until=time.monotonic()+30
     while time.monotonic()<until:
         state=shell("dumpsys","activity","activities")
-        if any("com.android.settings/" in line for line in state.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line):
+        if any("com.android.settings/" in line and ("Settings " in line or "Settings}" in line or "Settings t" in line) for line in state.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line):
             break
         time.sleep(1)
-    else: raise AssertionError("Settings did not become foreground activity")
-    print("PASS: approved action opened Settings",flush=True)
+    else: raise AssertionError("Main Settings did not become foreground activity")
+    print("PASS: approved action opened main Settings",flush=True)
 finally:
     try: (out/"logcat.txt").write_text(adb("logcat","-d","-t","2000"))
     except Exception: pass
