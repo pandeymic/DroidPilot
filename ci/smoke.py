@@ -1,0 +1,52 @@
+import subprocess, time, re, pathlib, xml.etree.ElementTree as ET
+out=pathlib.Path("ci/results"); out.mkdir(parents=True,exist_ok=True)
+def adb(*args):
+    return subprocess.check_output(["adb",*args],stderr=subprocess.STDOUT,timeout=40).decode(errors="replace")
+def shell(*args): return adb("shell",*args)
+def dump():
+    shell("uiautomator","dump","/sdcard/pilot-test.xml")
+    xml=adb("shell","cat","/sdcard/pilot-test.xml")
+    (out/"last-ui.xml").write_text(xml)
+    return ET.fromstring(xml[xml.index("<?xml"):])
+def find(pred, timeout=35):
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        try:
+            for n in dump().iter("node"):
+                if pred(n): return n
+        except (subprocess.SubprocessError,ET.ParseError,ValueError): pass
+        time.sleep(1)
+    raise AssertionError("Expected UI node not found")
+def tap(n):
+    a=list(map(int,re.findall(r"\d+",n.attrib["bounds"])))
+    shell("input","tap",str((a[0]+a[2])//2),str((a[1]+a[3])//2))
+def label(t): return lambda n:n.get("text")==t
+try:
+    adb("install","-r","app/build/outputs/apk/debug/app-debug.apk")
+    shell("am","start","-W","-n","com.droidpilot/.MainActivity")
+    find(label("Open Accessibility settings"))
+    print("PASS: app starts",flush=True)
+    # Test-only emulator setup; the distributed APK requires manual consent.
+    shell("settings","put","secure","enabled_accessibility_services","com.droidpilot/com.droidpilot.PilotService")
+    shell("settings","put","secure","accessibility_enabled","1")
+    shell("input","keyevent","KEYCODE_HOME")
+    tap(find(label("Pilot")))
+    tap(find(lambda n:n.get("class")=="android.widget.EditText" and n.get("package")=="com.droidpilot"))
+    shell("input","text","Open%sSettings")
+    tap(find(label("Fast local plan")))
+    find(lambda n:"Proposed: open settings" in n.get("text",""))
+    print("PASS: screen-independent local planning",flush=True)
+    tap(find(lambda n:n.get("text")=="Approve one action" and n.get("enabled")=="true"))
+    until=time.monotonic()+30
+    while time.monotonic()<until:
+        state=shell("dumpsys","activity","activities")
+        if any("com.android.settings/" in line for line in state.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line):
+            break
+        time.sleep(1)
+    else: raise AssertionError("Settings did not become foreground activity")
+    print("PASS: approved action opened Settings",flush=True)
+finally:
+    try: (out/"logcat.txt").write_text(adb("logcat","-d","-t","2000"))
+    except Exception: pass
+    try: (out/"screen.png").write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=20))
+    except Exception: pass
