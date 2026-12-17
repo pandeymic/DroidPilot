@@ -57,11 +57,12 @@ try:
     print("PASS: floating Pilot panel actually opened",flush=True)
     tap(find(lambda n:n.get("class")=="android.widget.EditText" and n.get("package")=="com.droidpilot"))
     shell("input","text","Open%sSettings")
-    shell("input","keyevent","KEYCODE_BACK")
-    tap(find(label("Fast local plan")))
+    # Keep focus in the panel; Back can route to the underlying app.
+    find(lambda n:n.get("package")=="com.droidpilot" and n.get("class")=="android.widget.EditText" and n.get("text")=="Open Settings")
+    tap(find(lambda n:n.get("package")=="com.droidpilot" and label("Fast local plan")(n)))
     find(lambda n:"Proposed: open settings" in n.get("text",""))
     print("PASS: screen-independent local planning",flush=True)
-    tap(find(lambda n:label("Approve one action")(n) and n.get("enabled")=="true"))
+    tap(find(lambda n:n.get("package")=="com.droidpilot" and label("Approve one action")(n) and n.get("enabled")=="true"))
     until=time.monotonic()+30
     while time.monotonic()<until:
         state=shell("dumpsys","activity","activities")
