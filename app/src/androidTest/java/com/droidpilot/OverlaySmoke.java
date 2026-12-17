@@ -1,0 +1,85 @@
+package com.droidpilot;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import android.os.ParcelFileDescriptor;
+import java.io.*;
+import java.util.function.Predicate;
+
+public class OverlaySmoke extends Instrumentation {
+    UiAutomation ui;
+    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    String shell(String cmd) throws Exception {
+        try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(cmd))) {
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+    void require(boolean ok,String msg) { if(!ok) throw new AssertionError(msg); }
+    AccessibilityNodeInfo scan(AccessibilityNodeInfo n, Predicate<AccessibilityNodeInfo> p) {
+        if(n==null)return null;
+        if(n.isVisibleToUser() && p.test(n))return n;
+        for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo r=scan(n.getChild(i),p);if(r!=null)return r;}
+        return null;
+    }
+    AccessibilityNodeInfo find(boolean overlay, Predicate<AccessibilityNodeInfo> p) {
+        long end=SystemClock.uptimeMillis()+40000;
+        do {
+            for(AccessibilityWindowInfo w:ui.getWindows()){
+                if(overlay != (w.getType()==AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY))continue;
+                AccessibilityNodeInfo r=scan(w.getRoot(),n->"com.droidpilot".contentEquals(n.getPackageName()==null?"":n.getPackageName()) && p.test(n));
+                if(r!=null)return r;
+            }
+            SystemClock.sleep(400);
+        }while(SystemClock.uptimeMillis()<end);
+        throw new AssertionError("Expected node missing, overlay="+overlay+" windows="+ui.getWindows());
+    }
+    boolean label(AccessibilityNodeInfo n,String s){return n.getText()!=null && s.equalsIgnoreCase(n.getText().toString());}
+    void click(AccessibilityNodeInfo n){require(n.isEnabled() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK),"Click failed: "+n);}
+    void pass(String s){System.out.println("PASS: "+s);}
+    @Override public void onStart(){
+        Bundle result=new Bundle();
+        try{
+            ui=getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+            AccessibilityServiceInfo info=ui.getServiceInfo();
+            info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            ui.setServiceInfo(info);
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
+            shell("am force-stop com.google.android.apps.nexuslauncher");
+            shell("am start -W -n com.droidpilot/.MainActivity");
+            find(false,n->label(n,"Open Accessibility settings"));
+            pass("app starts");
+            shell("settings put secure enabled_accessibility_services com.droidpilot/com.droidpilot.PilotService");
+            shell("settings put secure accessibility_enabled 1");
+            shell("am start -W -a android.settings.DEVICE_INFO_SETTINGS");
+            click(find(true,n->label(n,"Pilot")));
+            AccessibilityNodeInfo field=find(true,n->"DroidPilot command input".contentEquals(n.getContentDescription()==null?"":n.getContentDescription()));
+            pass("floating Pilot panel opened");
+            Bundle value=new Bundle();
+            value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"Open Settings");
+            require(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value),"Command entry failed");
+            find(true,n->"DroidPilot command input".contentEquals(n.getContentDescription()==null?"":n.getContentDescription()) && label(n,"Open Settings"));
+            pass("command entered");
+            click(find(true,n->label(n,"Fast local plan")));
+            find(true,n->n.getText()!=null && n.getText().toString().contains("Proposed: open settings"));
+            pass("local planning");
+            require(!mainSettings(),"Settings already foreground before approval");
+            click(find(true,n->label(n,"Approve one action") && n.isEnabled()));
+            long end=SystemClock.uptimeMillis()+30000;
+            while(!mainSettings() && SystemClock.uptimeMillis()<end)SystemClock.sleep(400);
+            require(mainSettings(),"Main Settings did not become foreground after approval");
+            pass("approved action opened main Settings");
+            result.putString("stream","SMOKE_PASS");
+            finish(-1,result);
+        }catch(Throwable t){result.putString("stream",android.util.Log.getStackTraceString(t));finish(0,result);}
+    }
+    boolean mainSettings() throws Exception {
+        for(String line:shell("dumpsys activity activities").split("\\n"))
+            if((line.contains("mResumedActivity")||line.contains("topResumedActivity")) && (line.contains("com.android.settings/.Settings ")||line.contains("com.android.settings/com.android.settings.Settings ")))return true;
+        return false;
+    }
+}
