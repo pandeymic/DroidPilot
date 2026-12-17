@@ -78,8 +78,15 @@ public class OverlaySmoke extends Instrumentation {
         }catch(Throwable t){result.putString("stream",android.util.Log.getStackTraceString(t));finish(0,result);}
     }
     boolean mainSettings() throws Exception {
-        for(String line:shell("dumpsys activity activities").split("\\n"))
-            if((line.contains("mResumedActivity")||line.contains("topResumedActivity")) && (line.contains("com.android.settings/.Settings ")||line.contains("com.android.settings/com.android.settings.Settings ")))return true;
+        // Verify the actual visible Settings home content, not a version-specific activity name.
+        for(AccessibilityWindowInfo w:ui.getWindows()){
+            if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION || !w.isActive())continue;
+            AccessibilityNodeInfo root=w.getRoot();
+            if(root==null || !"com.android.settings".contentEquals(root.getPackageName()==null?"":root.getPackageName()))continue;
+            if(scan(root,n->label(n,"Network & internet"))!=null &&
+               scan(root,n->label(n,"Connected devices"))!=null &&
+               scan(root,n->label(n,"Apps"))!=null)return true;
+        }
         return false;
     }
 }
