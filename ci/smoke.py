@@ -55,10 +55,10 @@ try:
     shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
     overlay_frame("DroidPilotPanel")
     print("PASS: floating Pilot panel actually opened",flush=True)
-    tap(find(lambda n:n.get("class")=="android.widget.EditText" and n.get("package")=="com.droidpilot"))
+    tap(find(lambda n:n.get("class")=="android.widget.EditText" and n.get("content-desc")=="DroidPilot command input"))
     shell("input","text","Open%sSettings")
     # Keep focus in the panel; Back can route to the underlying app.
-    find(lambda n:n.get("package")=="com.droidpilot" and n.get("class")=="android.widget.EditText" and n.get("text")=="Open Settings")
+    find(lambda n:n.get("package")=="com.droidpilot" and n.get("content-desc")=="DroidPilot command input" and n.get("text")=="Open Settings")
     tap(find(lambda n:n.get("package")=="com.droidpilot" and label("Fast local plan")(n)))
     find(lambda n:"Proposed: open settings" in n.get("text",""))
     print("PASS: screen-independent local planning",flush=True)
