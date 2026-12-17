@@ -16,11 +16,11 @@ def find(pred, timeout=35):
                 if pred(n): return n
         except (subprocess.SubprocessError,ET.ParseError,ValueError): pass
         time.sleep(1)
-    raise AssertionError("Expected UI node not found")
+    raise AssertionError("Expected UI node not found; last UI: "+(out/"last-ui.xml").read_text()[:8000] if (out/"last-ui.xml").exists() else "No UI dump")
 def tap(n):
     a=list(map(int,re.findall(r"\d+",n.attrib["bounds"])))
     shell("input","tap",str((a[0]+a[2])//2),str((a[1]+a[3])//2))
-def label(t): return lambda n:n.get("text")==t
+def label(t): return lambda n:n.get("text","").strip().casefold()==t.strip().casefold()
 try:
     adb("install","-r","app/build/outputs/apk/debug/app-debug.apk")
     shell("am","start","-W","-n","com.droidpilot/.MainActivity")
@@ -33,10 +33,11 @@ try:
     tap(find(label("Pilot")))
     tap(find(lambda n:n.get("class")=="android.widget.EditText" and n.get("package")=="com.droidpilot"))
     shell("input","text","Open%sSettings")
+    shell("input","keyevent","KEYCODE_BACK")
     tap(find(label("Fast local plan")))
     find(lambda n:"Proposed: open settings" in n.get("text",""))
     print("PASS: screen-independent local planning",flush=True)
-    tap(find(lambda n:n.get("text")=="Approve one action" and n.get("enabled")=="true"))
+    tap(find(lambda n:label("Approve one action")(n) and n.get("enabled")=="true"))
     until=time.monotonic()+30
     while time.monotonic()<until:
         state=shell("dumpsys","activity","activities")
