@@ -4,7 +4,7 @@ def adb(*args): return subprocess.check_output(["adb",*args],stderr=subprocess.S
 try:
     adb("install","-r","app/build/outputs/apk/debug/app-debug.apk")
     adb("install","-r","app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
-    result=adb("shell","am","instrument","-w","com.droidpilot.test/com.droidpilot.OverlaySmoke").decode(errors="replace")
+    result=adb("shell","am","instrument","-w","-r","com.droidpilot.test/com.droidpilot.OverlaySmoke").decode(errors="replace")
     print(result,flush=True)
     (out/"instrumentation.txt").write_text(result)
     assert "SMOKE_PASS" in result and "INSTRUMENTATION_CODE: -1" in result, "Overlay smoke failed"
