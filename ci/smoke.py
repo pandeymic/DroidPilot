@@ -30,28 +30,27 @@ try:
     shell("settings","put","secure","enabled_accessibility_services","com.droidpilot/com.droidpilot.PilotService")
     shell("settings","put","secure","accessibility_enabled","1")
     shell("input","keyevent","KEYCODE_HOME")
-    # UIAutomator dumps only the active window; the non-focusable bubble is a separate overlay.
-    until=time.monotonic()+30
-    while time.monotonic()<until:
-        state=shell("dumpsys","accessibility")
-        if "com.droidpilot/.PilotService" in state or "com.droidpilot/com.droidpilot.PilotService" in state:
+    # Locate only the named overlay window, never a launcher or app window.
+    def overlay_frame(title):
+        until=time.monotonic()+40
+        while time.monotonic()<until:
             windows=shell("dumpsys","window","windows")
-            if "com.droidpilot" in windows and "ACCESSIBILITY_OVERLAY" in windows: break
-        time.sleep(1)
-    else: raise AssertionError("Pilot overlay not registered")
-    (out/"windows.txt").write_text(windows)
-    # Bubble anchored top-right, with a 80px offset below the usable top edge.
-    # Read its actual window frame rather than tapping the launcher blindly.
-    blocks=re.split(r"(?=\n\s*Window #\d+ Window\{)",windows)
-    candidates=[b for b in blocks if "com.droidpilot" in b and "ACCESSIBILITY_OVERLAY" in b]
-    frames=[]
-    for b in candidates:
-        m=re.search(r"\bframe=\[(\d+),(\d+)\]\[(\d+),(\d+)\]",b,re.I) or re.search(r"\bmFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]",b)
-        if m: frames.append(tuple(map(int,m.groups())))
-    if not frames: raise AssertionError("Could not resolve overlay frame")
-    x1,y1,x2,y2=frames[0]
+            (out/"windows.txt").write_text(windows)
+            blocks=re.split(r"(?=\n\s*Window #\d+ Window\{)",windows)
+            for block in blocks:
+                header=block.splitlines()
+                header=next((line for line in header if re.match(r"\s*Window #\d+ Window\{",line)), "")
+                if title not in header or "ACCESSIBILITY_OVERLAY" not in block: continue
+                m=re.search(r"\b(?:mFrame|frame)=\[(\d+),(\d+)\]\[(\d+),(\d+)\]",block)
+                if m:
+                    x1,y1,x2,y2=map(int,m.groups())
+                    if x2>x1 and y2>y1: return x1,y1,x2,y2
+            time.sleep(1)
+        raise AssertionError("Named overlay frame unavailable: "+title)
+    x1,y1,x2,y2=overlay_frame("DroidPilotBubble")
     shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
-    print("PASS: Pilot overlay registered and tapped",flush=True)
+    overlay_frame("DroidPilotPanel")
+    print("PASS: floating Pilot panel actually opened",flush=True)
     tap(find(lambda n:n.get("class")=="android.widget.EditText" and n.get("package")=="com.droidpilot"))
     shell("input","text","Open%sSettings")
     shell("input","keyevent","KEYCODE_BACK")
