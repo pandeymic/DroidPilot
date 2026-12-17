@@ -8,6 +8,7 @@ public class MainActivity extends Activity {
  EditText m=new EditText(this); m.setHint("Gemini model ID"); m.setText(model); l.addView(m);
  Button save=new Button(this); save.setText("Apply session settings"); l.addView(save); save.setOnClickListener(v->{key=k.getText().toString().trim(); model=m.getText().toString().trim(); Toast.makeText(this,"Session settings applied",0).show();});
  Button enable=new Button(this); enable.setText("Open Accessibility settings"); l.addView(enable); enable.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+ Button mic=new Button(this); mic.setText("Grant microphone permission"); l.addView(mic); mic.setOnClickListener(v->{if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},42);else Toast.makeText(this,"Microphone permission granted",0).show();});
  Button close=new Button(this); close.setText("Go to home screen"); l.addView(close); close.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
  }
 }
