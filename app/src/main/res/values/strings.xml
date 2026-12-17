@@ -1,0 +1,1 @@
+<resources><string name="disclosure">DroidPilot reads visible interface text only when requested and performs one action after you approve it. Optional AI planning sends the visible text to Gemini. Disable the service at any time.</string></resources>
