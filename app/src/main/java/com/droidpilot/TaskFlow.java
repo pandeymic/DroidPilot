@@ -100,8 +100,7 @@ final class TaskFlow {
     private void launchFirst(){
         if(!cloud&&count==0&&steps.size()>1&&"open".equals(steps.get(0).optString("action"))){
             String app=steps.get(0).optString("value");
-            android.content.Intent launch=app.equalsIgnoreCase("settings")?
-                new Intent(android.provider.Settings.ACTION_SETTINGS):null;
+            Intent launch=PilotService.destination(app);
             if(launch==null){
                 Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
                 android.content.pm.PackageManager pm=p.getPackageManager();

@@ -158,7 +158,23 @@ public class OverlaySmoke extends Instrumentation {
             click(find(true,n->label(n,"Stop task")));
             find(true,n->label(n,"V"));
             require(mainSettings(),"Cancelled search executed");
-            result.putString("stream","VOICE_PASS SMOKE_PASS FLOW_PASS settings_to_review_ms="+java.util.Arrays.toString(observed)+" internal_review_ms="+java.util.Arrays.toString(review)+" dispatch_ms="+java.util.Arrays.toString(dispatch));
+            require(PilotService.destination("wi fi settings").getAction().equals(android.provider.Settings.ACTION_WIFI_SETTINGS),"Wi-Fi route");
+            require(PilotService.destination("WhatsApp")==null,"Preserve launcher routing");
+            long directStart=SystemClock.elapsedRealtime();
+            runOnMainSync(()->PilotService.live.voiceCommand("open display settings"));
+            boolean display=false;
+            while(!display&&SystemClock.elapsedRealtime()-directStart<10000){
+                for(AccessibilityWindowInfo w:ui.getWindows()){
+                    if(w.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
+                    AccessibilityNodeInfo root=w.getRoot();
+                    if(root!=null&&"com.android.settings".contentEquals(root.getPackageName()==null?"":root.getPackageName())&&
+                       scan(root,n->label(n,"Brightness level")||label(n,"Adaptive brightness"))!=null)display=true;
+                }
+                if(!display)SystemClock.sleep(50);
+            }
+            require(display,"Direct display settings navigation failed");
+            long directMs=SystemClock.elapsedRealtime()-directStart;
+            result.putString("stream","DIRECT_PASS display_visible_ms="+directMs+" VOICE_PASS SMOKE_PASS FLOW_PASS settings_to_review_ms="+java.util.Arrays.toString(observed)+" internal_review_ms="+java.util.Arrays.toString(review)+" dispatch_ms="+java.util.Arrays.toString(dispatch));
 
             finish(-1,result);
         }catch(Throwable t){result.putString("stream",android.util.Log.getStackTraceString(t));finish(0,result);}

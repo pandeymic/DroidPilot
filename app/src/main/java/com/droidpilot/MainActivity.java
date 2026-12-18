@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
         button("Go to home screen",false,()->startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)));
         label("How to use V",21,0xffffffff);
         label("“Open WhatsApp”  ·  “Scroll down”  ·  “Go back”  ·  “Go home”  ·  “Recent apps”\n\n“Tap Search” and “Type hello” open a preview for approval. “Cancel” returns to standby. “Stop listening” turns the mic off.",16,0xffd3dfed);
+        label("Direct shortcuts",21,0xffffffff);
+        label("Try “open Wi-Fi settings”, “open Bluetooth settings” or “open display settings”. V opens the page directly. Change the setting yourself.",16,0xffd3dfed);
         label("Multi-step tasks",21,0xffffffff);
         label("Say “open Settings then scroll down” or “search YouTube for guitar lessons”. You can also tap V, enter a task and choose Run sequence. Searches, taps and typing pause for review. Use Stop task to interrupt.",16,0xffd3dfed);
         label("Run AI task uses Gemini to plan from visible text. Approve each app before sharing its screens. V checks for changes after every step and stops after eight actions.",15,0xffd3dfed);

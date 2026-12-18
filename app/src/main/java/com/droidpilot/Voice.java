@@ -76,7 +76,7 @@ final class Voice implements AutoCloseable {
         navigation.reset();
         if (free.isEmpty() || free.matches("^(tap|click|type) .*")) return free;
         // Only resolve competing app names when both decoders heard "open".
-        if (!free.contains(" then ") && !free.contains(" and search ") && free.startsWith("open ") && limited.matches("open (settings|chrome|youtube|instagram)"))
+        if (!(free.endsWith(" settings") && free.split(" ").length>2) && !free.contains(" then ") && !free.contains(" and search ") && free.startsWith("open ") && limited.matches("open (settings|chrome|youtube|instagram)"))
             return limited;
         if (limited.equals("stop listening") && free.startsWith("stop ")) return limited;
         return free;

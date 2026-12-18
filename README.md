@@ -28,3 +28,7 @@ The emulator uses synthetic speech and a scripted planner for repeatable tests w
 The emulator runs the Settings sequence three times. The instrumentation stream reports milliseconds for the original UI observation (400 ms polling), internal proposal preparation, and first action dispatch. These overlap. Do not add the times together. The screen checker uses accessibility callbacks with a timer fallback and requires two matching changed snapshots. Speech input uses 40 ms frames with final recognition required. If you pause mid-command, verify the transcript before approving a step.
 
 When a local sequence starts by launching a resolved app, V waits for a new window in that app. If the next action is a tap, V checks the exact target twice by label and position. On approval V scans for sensitive content, rechecks the target and requires a unique match before clicking. If the app reuses the current window, the task may stop. In that case run the remaining command on the already-open screen.
+
+## Direct settings pages
+
+Say "open display settings", "open Wi-Fi settings", "open Bluetooth settings", "open network settings", "open sound settings", "open location settings", "open app settings", "open storage settings" or "open battery saver settings". These open Android pages without changing a setting. Availability varies by device. The display shortcut test measures command to visible brightness controls separately from the multi-step test.
