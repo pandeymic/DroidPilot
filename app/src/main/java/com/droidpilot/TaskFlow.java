@@ -7,6 +7,8 @@ import android.net.Uri;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.*;
 import java.util.*;
 import org.json.*;
@@ -30,6 +32,33 @@ final class TaskFlow {
     boolean finished;
     long reviewMs,dispatchMs;
     private String baseline, candidate;
+    private int openingFrom=-1;
+    private Intent firstLaunch;
+    private String expectedPackage;
+    private String nextLabel(){
+        return !cloud&&count<steps.size()&&"tap".equals(steps.get(count).optString("action"))
+            ?steps.get(count).optString("value"):null;
+    }
+    // The platform can locate text in the target process. Avoid serializing
+    // both entire screens just to wait for a newly launched app to appear.
+    String targetKey(AccessibilityWindowInfo window,String label){
+        if(window==null||window.getId()==openingFrom)return null;
+        AccessibilityNodeInfo root=window.getRoot();
+        if(root==null||root.getPackageName()==null)return null;
+        String pkg=root.getPackageName().toString();
+        if(pkg.equals(p.getPackageName())||!pkg.equals(expectedPackage))return null;
+        String key=null;
+        for(AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText(label)){
+            if(!n.isVisibleToUser()||!n.isEnabled()||n.isPassword()||
+               !(label.equalsIgnoreCase(String.valueOf(n.getText()))||
+                 label.equalsIgnoreCase(String.valueOf(n.getContentDescription()))))continue;
+            if(key!=null)return null;
+            android.graphics.Rect bounds=new android.graphics.Rect();
+            n.getBoundsInScreen(bounds);
+            key=pkg+"/"+window.getId()+"/"+n.getViewIdResourceName()+"/"+bounds;
+        }
+        return key;
+    }
     private long deadline, earliest, scheduled;
     private final Runnable probe=this::checkScreen;
     private static final int STABLE_MS=48, FALLBACK_MS=105;
@@ -134,6 +163,30 @@ final class TaskFlow {
         if(!alive())return;
         if(!cloud&&count==steps.size()){finish("Sequence ended. Check the result.");return;}
         if(count>=LIMIT){finish("Step limit reached.");return;}
+        if(!cloud&&count==0&&steps.size()>1&&"open".equals(steps.get(0).optString("action"))){
+            String app=steps.get(0).optString("value");
+            android.content.Intent launch=app.equalsIgnoreCase("settings")?
+                new Intent(android.provider.Settings.ACTION_SETTINGS):null;
+            if(launch==null){
+                Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                android.content.pm.PackageManager pm=p.getPackageManager();
+                for(android.content.pm.ResolveInfo ri:pm.queryIntentActivities(query,0)){
+                    if(!ri.loadLabel(pm).toString().replace(" ","").equalsIgnoreCase(app.replace(" ","")))continue;
+                    if(launch!=null){launch=null;break;}
+                    launch=new Intent(query).setClassName(ri.activityInfo.packageName,ri.activityInfo.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                }
+            }
+            android.content.ComponentName target=launch==null?null:launch.resolveActivity(p.getPackageManager());
+            AccessibilityWindowInfo window=p.appWindow();
+            if(target!=null&&window!=null){
+                expectedPackage=target.getPackageName();
+                openingFrom=window.getId();
+                firstLaunch=launch;
+                propose(new Snapshot(),steps.get(0));
+                return;
+            }
+        }
         Snapshot s=verified==null?p.snapshot():verified;
         if(!cloud){propose(s,steps.get(count));return;}
         if(s.truncated||!p.safe(s)||s.pkg.equals("null")||s.items.length()==0){
@@ -187,7 +240,11 @@ final class TaskFlow {
         if(reviewed&&!same(before)){finish("Screen changed. Task stopped.");return;}
         boolean ok;
         try{
-            if(search(k)){
+            if(firstLaunch!=null){
+                p.startActivity(firstLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                firstLaunch=null;
+                ok=true;
+            }else if(search(k)){
                 p.startActivity(new Intent(Intent.ACTION_VIEW,url(k,v)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 ok=true;
             }else ok=p.act(a);
@@ -222,7 +279,42 @@ final class TaskFlow {
     private void checkScreen(){
         scheduled=0;
         if(baseline==null||!alive())return;
+        if(openingFrom!=-1){
+            long tick=SystemClock.uptimeMillis();
+            if(tick>=deadline){finish("Could not verify the new window or target.");return;}
+            AccessibilityWindowInfo w=p.appWindow();
+            String label=nextLabel();
+            if(label!=null){
+                String key=targetKey(w,label);
+                if(key!=null&&key.equals(candidate)){
+                    cancelProbe();
+                    if(label.length()>100||label.contains("\n")||label.contains("\r")){
+                        finish("Long target requires manual review.");return;
+                    }
+                    reviewMs=SystemClock.elapsedRealtime()-start;
+                    ask("Step "+(count+1)+"  •  tap "+label+"\nCheck the target in "+expectedPackage,
+                        "Approve step",()->{
+                            Snapshot screen=p.snapshot();
+                            if(!p.safe(screen)||screen.truncated||!screen.pkg.equals(expectedPackage)
+                                    ||!key.equals(targetKey(p.appWindow(),label))){
+                                finish("Target changed or private screen. Task stopped.");return;
+                            }
+                            openingFrom=-1;
+                            dispatch(screen,steps.get(count),false);
+                        });
+                    return;
+                }
+                candidate=key;
+                earliest=SystemClock.uptimeMillis()+(key==null?32:STABLE_MS);
+                schedule(key==null?earliest+40:earliest);
+                return;
+            }
+            if(w==null||w.getId()==openingFrom){earliest=tick+32;schedule(tick+80);return;}
+        }
         Snapshot now=p.snapshot();
+        if(openingFrom!=-1&&!now.pkg.equals(expectedPackage)){
+            candidate=null;earliest=SystemClock.uptimeMillis()+48;schedule(earliest+30);return;
+        }
         String sig=now.signature();
         long time=SystemClock.uptimeMillis();
         if(time>=deadline){finish("Could not verify a screen change. Check the result.");return;}
@@ -230,6 +322,7 @@ final class TaskFlow {
             now.items.length()>0&&!sig.equals(baseline);
         if(changed&&sig.equals(candidate)){
             cancelProbe();
+            openingFrom=-1;
             advance(now);
             return;
         }

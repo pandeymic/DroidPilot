@@ -129,7 +129,14 @@ public class PilotService extends AccessibilityService {
  static class Snapshot{String pkg="";JSONArray items=new JSONArray();boolean sensitive=false,truncated=false;private String encoded,signature;
     String labels(){if(encoded==null)encoded=items.toString();return encoded;}
     String signature(){if(signature==null)signature=pkg+labels();return signature;}}
- AccessibilityNodeInfo appRoot(){AccessibilityWindowInfo best=null;for(AccessibilityWindowInfo w:getWindows()){int type=w.getType();if(type!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;if(best==null||w.getLayer()>best.getLayer())best=w;}return best==null?getRootInActiveWindow():best.getRoot();}
+ AccessibilityWindowInfo appWindow(){AccessibilityWindowInfo best=null;for(AccessibilityWindowInfo w:getWindows()){int type=w.getType();if(type!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;if(best==null||w.getLayer()>best.getLayer())best=w;}return best;}
+ AccessibilityNodeInfo appRoot(){
+    AccessibilityWindowInfo best=appWindow();
+    if(best==null)return getRootInActiveWindow();
+    if(Build.VERSION.SDK_INT>=33)return best.getRoot(
+        AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID|AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE);
+    return best.getRoot();
+ }
  Snapshot snapshot(){Snapshot s=new Snapshot();AccessibilityNodeInfo root=appRoot();if(root==null)return s;s.pkg=String.valueOf(root.getPackageName());walk(root,s,0);return s;}
  void walk(AccessibilityNodeInfo n,Snapshot s,int depth){if(n==null)return;if(n.isPassword()||(Build.VERSION.SDK_INT>=34&&n.isAccessibilityDataSensitive()))s.sensitive=true;if(depth>30){s.truncated=true;return;}String label=n.getText()!=null?n.getText().toString():n.getContentDescription()!=null?n.getContentDescription().toString():"";if(!n.isPassword()&&s.items.length()<100&&n.isVisibleToUser()&&(!label.isEmpty()||n.isEditable()||n.isScrollable()))try{s.items.put(new JSONObject().put("label",label.substring(0,Math.min(180,label.length()))).put("clickable",n.isClickable()).put("editable",n.isEditable()).put("scrollable",n.isScrollable()));}catch(Exception ignored){}for(int i=0;i<n.getChildCount();i++)walk(n.getChild(i),s,depth+1);}
  boolean safe(Snapshot s){return !s.pkg.isEmpty()&&!s.pkg.equals(getPackageName())&&!s.sensitive&&!GoalRun.sensitiveScreen(s.labels());}
