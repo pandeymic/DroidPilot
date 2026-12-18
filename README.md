@@ -1,4 +1,4 @@
-# V for Android
+# V 1.1 for Android
 
 Enable **V control** in Accessibility, return to V and choose **Start Hey V**. Grant microphone and notification access. Wait for standby. Say **Hey V** by itself and pause until the central listening card appears.
 
@@ -14,3 +14,11 @@ Offline English recognition uses the microphone continuously during standby. It 
 Android 8+, Java 17, SDK 35, Gradle 8.9. On Ubuntu run bash ci/voice.sh to prepare assets, then gradle :app:assembleDebug :app:assembleDebugAndroidTest. Run python3 ci/smoke.py only on a disposable emulator as it changes accessibility settings. CI tests typed approval and synthetic PCM recognition with an Android 35 emulator. Test the real mic, accent, device battery management and lock/stop behavior on your phone. The Actions ZIP contains a debug APK. Updates require the same signing key.
 
 Uses Alpha Cephei Vosk and vosk-model-small-en-us-0.15 under Apache 2.0 (https://alphacephei.com/vosk/models), and JNA (https://github.com/java-native-access/jna). The application ID remains com.droidpilot.
+
+## Multi-step control
+
+Use the V bubble with **Run sequence** or speak commands separated by “then”. Try “open Settings then scroll down”, “search Maps for coffee” or “open YouTube and search for guitar lessons”. Search links require approval before leaving the device. Taps require a unique exact label. Review typing carefully because it replaces a focused field. Use Stop task on the floating strip to cancel remaining steps. Previously dispatched actions cannot be undone.
+
+For a free-form goal, enter a Gemini key in V, open the target app, tap V and choose **Run AI task**. V requests approval before sending visible accessibility text and your goal to Gemini for each app transition. During that task, later screens in the approved app can be shared automatically. V may go back or scroll, and asks before other supported actions. Avoid private content. Automated screen checks are imperfect. No screenshot or pixel-based control is implemented. The task stops on unchanged screens, repeats, two minutes or eight actions. A screen change does not prove success. Check the result.
+
+The emulator uses synthetic speech and a scripted planner for repeatable tests without a Gemini key. The Settings timing measures from an injected command to a visible approval button including UI polling. It excludes speech recognition and network latency.

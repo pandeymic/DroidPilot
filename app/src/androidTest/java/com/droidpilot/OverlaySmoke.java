@@ -107,7 +107,46 @@ public class OverlaySmoke extends Instrumentation {
                 click(find(true,n->label(n,"Dismiss")));
                 find(true,n->label(n,"V"));
             }
-            result.putString("stream","VOICE_PASS SMOKE_PASS");
+            require(TaskFlow.parse("open YouTube and search for red & blue").size()==1,"Shortcut");
+            require(TaskFlow.url("youtube","red & blue").getQueryParameter("search_query").equals("red & blue"),"URL encoding");
+            boolean refused=false;
+            try{TaskFlow.parse("open settings then tap Pay");}catch(Exception expected){refused=true;}
+            require(refused,"Reject risky sequence before launch");
+            shell("am start -W -a android.settings.DEVICE_INFO_SETTINGS");
+            long started=SystemClock.elapsedRealtime();
+            runOnMainSync(()->PilotService.live.voiceCommand("open settings then tap Network & internet"));
+            find(true,n->label(n,"Approve step"));
+            long elapsed=SystemClock.elapsedRealtime()-started;
+            require(mainSettings(),"Second step ran without approval");
+            click(find(true,n->label(n,"Approve step")));
+            find(true,n->n.getText()!=null&&n.getText().toString().contains("Sequence ended"));
+            require(!mainSettings(),"Tap did not navigate");
+            click(find(true,n->label(n,"Dismiss")));
+            // A deterministic planner verifies the cloud control loop without sending real screens.
+            java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+            runOnMainSync(()->{
+                MainActivity.key="test-only";
+                PilotService.live.brain=(key,model,task,pkg,items)->calls.incrementAndGet()==1?
+                    Planner.make("back",""):Planner.make("done","Reached settings");
+                PilotService.live.startTask("Return to Settings",true);
+            });
+            find(true,n->label(n,"Allow this app"));
+            require(calls.get()==0,"Planned before consent");
+            click(find(true,n->label(n,"Allow this app")));
+            find(true,n->n.getText()!=null&&n.getText().toString().contains("Reached settings"));
+            require(calls.get()==2&&mainSettings(),"No fresh planning after navigation");
+            click(find(true,n->label(n,"Dismiss")));
+            runOnMainSync(()->{
+                MainActivity.key="";
+                PilotService.live.brain=Planner::remote;
+                PilotService.live.startTask("search google for test then go home",false);
+            });
+            find(true,n->label(n,"Approve step"));
+            click(find(true,n->label(n,"Stop task")));
+            find(true,n->label(n,"V"));
+            require(mainSettings(),"Cancelled search executed");
+            result.putString("stream","VOICE_PASS SMOKE_PASS FLOW_PASS settings_to_review_ms="+elapsed);
+
             finish(-1,result);
         }catch(Throwable t){result.putString("stream",android.util.Log.getStackTraceString(t));finish(0,result);}
     }

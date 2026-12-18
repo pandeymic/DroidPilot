@@ -82,6 +82,11 @@ public class WakeService extends Service {
         PilotService p = PilotService.live;
         if (p == null || getSystemService(KeyguardManager.class).isKeyguardLocked()
                 || !getSystemService(PowerManager.class).isInteractive()) { halt(); return; }
+        if(p.flow!=null){
+            if(words.equals("cancel")||words.equals("stop")||words.equals("stop listening"))p.flow.stop();
+            if(words.equals("stop listening"))halt();
+            return;
+        }
         if (!awake) {
             if (!Voice.isWake(words) || p.expanded) return;
             awake = true;
@@ -113,6 +118,7 @@ public class WakeService extends Service {
         halt();
     }
     void halt() {
+        if(PilotService.live!=null && PilotService.live.flow!=null) PilotService.live.flow.stop();
         stopped = true;
         sleepMode();
         if (current==this) current=null;

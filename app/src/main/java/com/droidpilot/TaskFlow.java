@@ -1,0 +1,202 @@
+package com.droidpilot;
+
+import android.app.KeyguardManager;
+import android.content.Intent;
+
+import android.net.Uri;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import org.json.*;
+import static com.droidpilot.PilotService.Snapshot;
+
+/** One cancellable task. UI and state transitions run on the service main thread. */
+final class TaskFlow {
+    static final int LIMIT=8;
+    final PilotService p;
+    final String goal;
+    final boolean cloud;
+    final List<JSONObject> steps;
+    final Set<String> seen=new HashSet<>();
+    final StringBuilder history=new StringBuilder();
+    final long start=SystemClock.elapsedRealtime();
+    final Runnable expire=()->finish("Timed out. Check the current screen.");
+    int count;
+    String allowedPackage="";
+    Button confirm;
+    Runnable decision;
+    boolean finished;
+
+    TaskFlow(PilotService service,String task,List<JSONObject> actions){
+        p=service; goal=task; steps=actions; cloud=actions==null;
+    }
+    static List<JSONObject> parse(String goal) throws Exception {
+        goal=goal.replaceFirst("(?i)^open (youtube|maps|google) (?:and|then) search for ","search $1 for ");
+        String[] parts=goal.trim().split("(?i)\\s+(?:and\\s+)?then\\s+",-1);
+        if(parts.length>LIMIT)throw new IllegalArgumentException();
+        List<JSONObject> result=new ArrayList<>();
+        for(String part:parts){
+            String s=part.trim().toLowerCase(Locale.ROOT);
+            JSONObject a=null;
+            for(String target:new String[]{"youtube","google","maps"}){
+                String prefix="search "+target+" for ";
+                if(s.startsWith(prefix))a=Planner.make(target,part.trim().substring(prefix.length()).trim());
+            }
+            if(a==null)a=Planner.local(part);
+            if(!valid(a))throw new IllegalArgumentException();
+            result.add(a);
+        }
+        return result;
+    }
+    static boolean search(String kind){return kind.equals("youtube")||kind.equals("google")||kind.equals("maps");}
+    static boolean valid(JSONObject a){
+        String k=a.optString("action"),v=a.optString("value");
+        if(search(k))return !v.trim().isEmpty()&&v.length()<=300;
+        return Planner.valid(a)&&GoalRun.safeProposal(k,v);
+    }
+    static Uri url(String k,String v){
+        String q=Uri.encode(v);
+        if(k.equals("youtube"))return Uri.parse("https://www.youtube.com/results?search_query="+q);
+        if(k.equals("maps"))return Uri.parse("https://www.google.com/maps/search/?api=1&query="+q);
+        return Uri.parse("https://www.google.com/search?q="+q);
+    }
+    void begin(){
+        p.cancel();
+        if(WakeService.current!=null)WakeService.current.sleepMode();
+        p.expanded=false;
+        p.flow=this;
+        p.base(false);
+        p.panel.setBackgroundColor(0xff10182a);
+        WindowManager.LayoutParams lp=(WindowManager.LayoutParams)p.overlay.getLayoutParams();
+        lp.width=Math.min(p.getResources().getDisplayMetrics().widthPixels-40,
+            Math.round(340*p.getResources().getDisplayMetrics().density));
+        lp.gravity=Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL;
+        lp.y=56;
+        p.wm.updateViewLayout(p.overlay,lp);
+        p.status=new TextView(p);
+        p.status.setTextColor(0xff67f4d0);
+        p.status.setTextSize(16);
+        p.status.setPadding(12,12,12,12);
+        p.status.setMaxLines(8);
+        p.panel.addView(p.status);
+        confirm=p.button("Review",()->{
+            Runnable r=decision; clearDecision();
+            if(r!=null&&alive())r.run();
+        });
+        clearDecision();
+        p.button("Stop task",this::stop);
+        p.h.postDelayed(expire,120000);
+        p.h.post(this::next);
+    }
+    void clearDecision(){
+        decision=null;
+        confirm.setVisibility(View.GONE);
+    }
+    void ask(String text,String button,Runnable action){
+        p.status.setText(text);
+        decision=action;
+        confirm.setText(button);
+        confirm.setVisibility(View.VISIBLE);
+    }
+    boolean alive(){
+        if(p.flow!=this||finished)return false;
+        if(p.getSystemService(KeyguardManager.class).isKeyguardLocked()||
+           !p.getSystemService(PowerManager.class).isInteractive()){
+            stop();return false;
+        }
+        return true;
+    }
+    void stop(){
+        if(p.flow!=this)return;
+        p.cancel();
+        p.showBubble();
+    }
+    void finish(String message){
+        if(p.flow!=this||finished)return;
+        finished=true;
+        p.h.removeCallbacks(expire);
+        if(p.job!=null){p.job.cancel(true);p.job=null;}
+        clearDecision();
+        p.status.setText("V  •  "+count+" steps  ·  "+(SystemClock.elapsedRealtime()-start)+" ms\n"+message);
+        Button close=(Button)p.panel.getChildAt(p.panel.getChildCount()-1);
+        close.setText("Dismiss");
+    }
+    void next(){
+        if(!alive())return;
+        if(!cloud&&count==steps.size()){finish("Sequence ended. Check the result.");return;}
+        if(count>=LIMIT){finish("Step limit reached.");return;}
+        Snapshot s=p.snapshot();
+        if(!cloud){propose(s,steps.get(count));return;}
+        if(s.truncated||!p.safe(s)||s.pkg.equals("null")||s.items.length()==0){
+            finish("No readable screen or private content detected.");return;
+        }
+        if(!s.pkg.equals(allowedPackage)){
+            ask("Share visible text from "+s.pkg+" and your goal with Gemini for this task?\nV can scroll and go back automatically.",
+                "Allow this app",()->{
+                    Snapshot current=p.snapshot();
+                    if(!s.pkg.equals(current.pkg)){finish("App changed. Start again.");return;}
+                    allowedPackage=s.pkg; next();
+                });
+            return;
+        }
+        String key=MainActivity.key, model=MainActivity.model;
+        if(key.isEmpty()){finish("Set the Gemini key in V first.");return;}
+        String task=goal+"\nAlready tried: "+history+
+            "\nUse done with a short answer when complete or blocked. Never repeat an ineffective action.";
+        p.status.setText("V  •  Planning step "+(count+1)+"\n"+goal);
+        p.job=p.worker.submit(()->{
+            try{
+                JSONObject a=p.brain.plan(key,model,task,s.pkg,s.items);
+                p.h.post(()->{if(alive())propose(s,a);});
+            }catch(Exception e){p.h.post(()->finish("Planning failed. Check the connection, model and key."));}
+        });
+    }
+    void propose(Snapshot s,JSONObject a){
+        if(a==null||!valid(a)){finish("Unsupported or sensitive step. Continue manually.");return;}
+        String k=a.optString("action"),v=a.optString("value");
+        if(cloud&&!same(s)){finish("Screen changed during planning.");return;}
+        if(k.equals("done")){finish("Gemini • "+v);return;}
+        if(!search(k)&&!p.screenIndependent(a)&&!p.safe(s)){finish("Screen unavailable or sensitive.");return;}
+        if(!seen.add(s.signature()+"\n"+k+"\n"+v)){finish("Repeated step stopped.");return;}
+        String label="Step "+(count+1)+"  •  "+k+" "+v;
+        if(search(k)||k.equals("tap")||k.equals("type")||(cloud&&!k.equals("scroll")&&!k.equals("back"))){
+            if(v.length()>100||v.contains("\n")||v.contains("\r")){finish("Long content requires manual review.");return;}
+            ask(label+"\n"+(search(k)?"This sends your search online.":"Check the target in "+s.pkg),
+                "Approve step",()->dispatch(s,a));
+        }else dispatch(s,a);
+    }
+    boolean same(Snapshot before){
+        Snapshot now=p.snapshot();
+        return before.signature().equals(now.signature())&&before.sensitive==now.sensitive;
+    }
+    void dispatch(Snapshot before,JSONObject a){
+        if(!alive())return;
+        String k=a.optString("action"),v=a.optString("value");
+        if((cloud||!p.screenIndependent(a))&&!same(before)){finish("Screen changed. Task stopped.");return;}
+        boolean ok;
+        try{
+            if(search(k)){
+                p.startActivity(new Intent(Intent.ACTION_VIEW,url(k,v)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                ok=true;
+            }else ok=p.act(a);
+        }catch(RuntimeException e){ok=false;}
+        if(!ok){finish("Could not perform "+k+". Check the target.");return;}
+        count++;
+        history.append(k).append(' ').append(v).append(" / ");
+        p.status.setText("V  •  Step "+count+"\n"+k+" "+v);
+        settle(before.signature(),null,SystemClock.elapsedRealtime()+4000);
+    }
+    void settle(String before,String previous,long deadline){
+        p.h.postDelayed(()->{
+            if(!alive())return;
+            Snapshot now=p.snapshot();
+            String sig=now.signature();
+            if(!now.pkg.isEmpty()&&!now.pkg.equals("null")&&now.items.length()>0&&
+               !sig.equals(before)&&sig.equals(previous)){next();return;}
+            if(SystemClock.elapsedRealtime()>=deadline){finish("Could not verify a screen change. Check the result.");return;}
+            settle(before,sig,deadline);
+        },previous==null?150:110);
+    }
+}

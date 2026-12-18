@@ -45,6 +45,6 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: V-1.0-APK
+          name: V-1.1-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
