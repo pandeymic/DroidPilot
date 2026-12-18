@@ -96,12 +96,47 @@ final class TaskFlow {
         if(k.equals("maps"))return Uri.parse("https://www.google.com/maps/search/?api=1&query="+q);
         return Uri.parse("https://www.google.com/search?q="+q);
     }
+    private boolean launchFailed;
+    private void launchFirst(){
+        if(!cloud&&count==0&&steps.size()>1&&"open".equals(steps.get(0).optString("action"))){
+            String app=steps.get(0).optString("value");
+            android.content.Intent launch=app.equalsIgnoreCase("settings")?
+                new Intent(android.provider.Settings.ACTION_SETTINGS):null;
+            if(launch==null){
+                Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                android.content.pm.PackageManager pm=p.getPackageManager();
+                for(android.content.pm.ResolveInfo ri:pm.queryIntentActivities(query,0)){
+                    if(!ri.loadLabel(pm).toString().replace(" ","").equalsIgnoreCase(app.replace(" ","")))continue;
+                    if(launch!=null){launch=null;break;}
+                    launch=new Intent(query).setClassName(ri.activityInfo.packageName,ri.activityInfo.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                }
+            }
+            android.content.ComponentName target=launch==null?null:launch.resolveActivity(p.getPackageManager());
+            AccessibilityWindowInfo window=p.appWindow();
+            if(target!=null&&window!=null){
+                expectedPackage=target.getPackageName();
+                openingFrom=window.getId();
+                firstLaunch=launch;
+                try{
+                    p.startActivity(firstLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    dispatchMs=SystemClock.elapsedRealtime()-start;
+                }catch(RuntimeException e){launchFailed=true;}
+                return;
+            }
+        }
+    }
     void begin(){
         p.cancel();
+        p.flow=this;
+        if(!alive())return;
+        launchFirst();
+        // Reuse the non-focusable wake card or bubble while Android launches.
+        p.card=false;
         if(WakeService.current!=null)WakeService.current.sleepMode();
         p.expanded=false;
-        p.flow=this;
-        p.base(false);
+        if(p.overlay==p.panel&&p.panel!=null)p.panel.removeAllViews();
+        else p.base(false);
         p.panel.setBackgroundColor(0xff10182a);
         WindowManager.LayoutParams lp=(WindowManager.LayoutParams)p.overlay.getLayoutParams();
         lp.width=Math.min(p.getResources().getDisplayMetrics().widthPixels-40,
@@ -122,7 +157,11 @@ final class TaskFlow {
         clearDecision();
         p.button("Stop task",this::stop);
         p.h.postDelayed(expire,120000);
-        p.h.post(this::next);
+        if(launchFailed){finish("Could not launch the requested app.");return;}
+        if(firstLaunch!=null){
+            firstLaunch=null;
+            afterDispatch(new Snapshot(),steps.get(0));
+        }else p.h.post(this::next);
     }
     void clearDecision(){
         decision=null;
@@ -163,30 +202,6 @@ final class TaskFlow {
         if(!alive())return;
         if(!cloud&&count==steps.size()){finish("Sequence ended. Check the result.");return;}
         if(count>=LIMIT){finish("Step limit reached.");return;}
-        if(!cloud&&count==0&&steps.size()>1&&"open".equals(steps.get(0).optString("action"))){
-            String app=steps.get(0).optString("value");
-            android.content.Intent launch=app.equalsIgnoreCase("settings")?
-                new Intent(android.provider.Settings.ACTION_SETTINGS):null;
-            if(launch==null){
-                Intent query=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-                android.content.pm.PackageManager pm=p.getPackageManager();
-                for(android.content.pm.ResolveInfo ri:pm.queryIntentActivities(query,0)){
-                    if(!ri.loadLabel(pm).toString().replace(" ","").equalsIgnoreCase(app.replace(" ","")))continue;
-                    if(launch!=null){launch=null;break;}
-                    launch=new Intent(query).setClassName(ri.activityInfo.packageName,ri.activityInfo.name)
-                        .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                }
-            }
-            android.content.ComponentName target=launch==null?null:launch.resolveActivity(p.getPackageManager());
-            AccessibilityWindowInfo window=p.appWindow();
-            if(target!=null&&window!=null){
-                expectedPackage=target.getPackageName();
-                openingFrom=window.getId();
-                firstLaunch=launch;
-                propose(new Snapshot(),steps.get(0));
-                return;
-            }
-        }
         Snapshot s=verified==null?p.snapshot():verified;
         if(!cloud){propose(s,steps.get(count));return;}
         if(s.truncated||!p.safe(s)||s.pkg.equals("null")||s.items.length()==0){
@@ -240,17 +255,17 @@ final class TaskFlow {
         if(reviewed&&!same(before)){finish("Screen changed. Task stopped.");return;}
         boolean ok;
         try{
-            if(firstLaunch!=null){
-                p.startActivity(firstLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                firstLaunch=null;
-                ok=true;
-            }else if(search(k)){
+            if(search(k)){
                 p.startActivity(new Intent(Intent.ACTION_VIEW,url(k,v)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 ok=true;
             }else ok=p.act(a);
         }catch(RuntimeException e){ok=false;}
         if(!ok){finish("Could not perform "+k+". Check the target.");return;}
         if(count==0)dispatchMs=SystemClock.elapsedRealtime()-start;
+        afterDispatch(before,a);
+    }
+    private void afterDispatch(Snapshot before,JSONObject a){
+        String k=a.optString("action"),v=a.optString("value");
         count++;
         history.append(k).append(' ').append(v).append(" / ");
         p.status.setText("V  •  Step "+count+"\n"+k+" "+v);
@@ -259,7 +274,7 @@ final class TaskFlow {
         long now=SystemClock.uptimeMillis();
         deadline=now+4000;
         earliest=now+24;
-        schedule(now+65);
+        schedule(openingFrom==-1?now+65:earliest);
     }
     void cancelProbe(){
         p.h.removeCallbacks(probe);
