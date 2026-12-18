@@ -1,8 +1,16 @@
-# DroidPilot Studio v0.6
-Experimental native Android AI assistant. Independent project, not affiliated with OpenAI Skydive.
+# V for Android
 
-Build: open Actions > Build Android APK; download the artifact and unzip app-debug.apk. Java 17, Gradle 8.9, SDK 35. No API key needed for build.
+Enable **V control** in Accessibility, return to V and choose **Start Hey V**. Grant microphone and notification access. Wait for standby. Say **Hey V** by itself and pause until the central listening card appears.
 
-Install the debug APK, configure an optional Gemini key in memory, enable accessibility manually, and open Pilot on a non-sensitive screen. Local commands include open settings, back, home, tap LABEL, scroll down. AI screen planning sends visible text to Gemini; approve every action. Dynamic milestones and drafts persist locally. Carousel tools generate up to 3 posts with 3–7 PNG slides each, export on Android 10+, and optionally retrieve grounded research and licensed Wikimedia photos. Review facts, photo identity and credits before posting. No automatic posting, real-time voice or video generation. Avoid sensitive screens; heuristic checks are not a security guarantee. Disable the service when finished. No measured speed or device compatibility claims.
+* Say **open Settings**, **open WhatsApp**, **recent apps**, **go home**, **go back**, **scroll down** or **scroll up**. App names must match a unique launcher label. Navigation happens immediately. Check the actual result.
+* **Tap Search** or **type hello** brings up a review. Verify the screen and target before approving. Typing replaces text in a focused field. Sensitive screens and risky actions may be blocked. Complete sensitive steps yourself.
+* Say **cancel** to dismiss, or **stop listening** while the card is open to end the session. After 18 seconds of inactivity V returns to standby. Stop anytime from V or the notification. Screen off ends listening. Restart manually after unlocking.
+* Tap the V bubble for manual tools. Minimize to resume wake detection. One-shot Android recognition (Hindi or English) stops hands-free mode and may use network services.
 
-This GitHub build is a reconstructed v0.6 source variant; not byte-identical to the earlier ZIP. Compilation and device testing are pending.
+Offline English recognition uses the microphone continuously during standby. It does not identify the speaker. Nearby audio may activate it. V does not save microphone recordings. Optional AI planning sends instructions and visible UI text to Gemini. Saved goals and drafts remain locally until cleared. Avoid private or financial screens. Screen checks are heuristic.
+
+## Build and test
+
+Android 8+, Java 17, SDK 35, Gradle 8.9. On Ubuntu run bash ci/voice.sh to prepare assets, then gradle :app:assembleDebug :app:assembleDebugAndroidTest. Run python3 ci/smoke.py only on a disposable emulator as it changes accessibility settings. CI tests typed approval and synthetic PCM recognition with an Android 35 emulator. Test the real mic, accent, device battery management and lock/stop behavior on your phone. The Actions ZIP contains a debug APK. Updates require the same signing key.
+
+Uses Alpha Cephei Vosk and vosk-model-small-en-us-0.15 under Apache 2.0 (https://alphacephei.com/vosk/models), and JNA (https://github.com/java-native-access/jna). The application ID remains com.droidpilot.

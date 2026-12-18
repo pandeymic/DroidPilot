@@ -1,14 +1,92 @@
 package com.droidpilot;
-import android.app.Activity; import android.os.Bundle; import android.content.Intent; import android.provider.Settings; import android.widget.*; import android.view.ViewGroup;
+
+import android.app.Activity;
+import android.os.*;
+import android.content.Intent;
+import android.provider.Settings;
+import android.widget.*;
+import android.graphics.drawable.GradientDrawable;
+import static android.Manifest.permission.*;
+
 public class MainActivity extends Activity {
- static volatile String key="", model="gemini-2.5-flash";
- @Override public void onCreate(Bundle b){ super.onCreate(b); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(32,48,32,32); setContentView(l);
- TextView t=new TextView(this); t.setText("DroidPilot AI\n\nEnable the service to show a floating Pilot button. It reads visible text only when you request a plan. AI mode sends that text and your instruction to Google Gemini. Do not use on private or financial screens. Every action requires approval. Goal text and progress are saved locally until cleared. No key is saved."); t.setTextSize(18); l.addView(t);
- EditText k=new EditText(this); k.setHint("Gemini API key (optional)"); k.setInputType(129); k.setText(key); l.addView(k);
- EditText m=new EditText(this); m.setHint("Gemini model ID"); m.setText(model); l.addView(m);
- Button save=new Button(this); save.setText("Apply session settings"); l.addView(save); save.setOnClickListener(v->{key=k.getText().toString().trim(); model=m.getText().toString().trim(); Toast.makeText(this,"Session settings applied",0).show();});
- Button enable=new Button(this); enable.setText("Open Accessibility settings"); l.addView(enable); enable.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
- Button mic=new Button(this); mic.setText("Grant microphone permission"); l.addView(mic); mic.setOnClickListener(v->{if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},42);else Toast.makeText(this,"Microphone permission granted",0).show();});
- Button close=new Button(this); close.setText("Go to home screen"); l.addView(close); close.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
- }
+    static volatile String key="", model="gemini-2.5-flash";
+    LinearLayout page;
+    TextView state;
+    Button toggle;
+    int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    TextView label(String s,int size,int color){
+        TextView t=new TextView(this);
+        t.setText(s); t.setTextSize(size); t.setTextColor(color);
+        t.setPadding(0,dp(8),0,dp(8)); page.addView(t);
+        return t;
+    }
+    Button button(String text,boolean primary,Runnable action){
+        Button b=new Button(this);
+        b.setText(text); b.setAllCaps(false);
+        b.setTextColor(primary?0xff102033:0xffeff5ff);
+        GradientDrawable bg=new GradientDrawable();
+        bg.setCornerRadius(dp(16)); bg.setColor(primary?0xff67f4d0:0xff22334b);
+        b.setBackground(bg);
+        LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-1,dp(52));
+        layout.bottomMargin=dp(10); page.addView(b,layout);
+        b.setOnClickListener(v->action.run());
+        return b;
+    }
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        ScrollView scroll=new ScrollView(this);
+        scroll.setBackgroundColor(0xff10182a);
+        page=new LinearLayout(this); page.setOrientation(1);
+        page.setPadding(dp(22),dp(48),dp(22),dp(56));
+        scroll.addView(page);setContentView(scroll);
+        label("V    /    VOICE CONTROL",15,0xff67f4d0);
+        label("Say “Hey V”",34,0xffffffff);
+        state=label("",16,0xff67f4d0);
+        label("Enable V control, then start listening. Wait for the listening panel before giving a command.",16,0xffd3dfed);
+        button("Open Accessibility settings",false,()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        toggle=button("Start Hey V",true,()->{
+            if(WakeService.current!=null){WakeService.current.halt();refresh();}
+            else begin();
+        });
+        button("Go to home screen",false,()->startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)));
+        label("How to use V",21,0xffffffff);
+        label("“Open WhatsApp”  ·  “Scroll down”  ·  “Go back”  ·  “Go home”  ·  “Recent apps”\n\n“Tap Search” and “Type hello” open a preview for approval. “Cancel” returns to standby. “Stop listening” turns the mic off.",16,0xffd3dfed);
+        label("Privacy & permissions",21,0xffffffff);
+        label("Hands-free English uses the microphone continuously on this device until stopped or the screen turns off. Anyone nearby can trigger navigation. V can read visible text to carry out commands. Avoid private screens. Tap the V bubble for manual controls. Android’s one-shot speech provider may process audio online.",15,0xffd3dfed);
+        button("Grant microphone permission",false,()->requestPermissions(new String[]{RECORD_AUDIO},41));
+        label("Optional AI planning",21,0xffffffff);
+        label("AI planning sends the instruction and visible text to Google Gemini. The key stays in memory. Saved goals remain on this device until cleared.",15,0xffd3dfed);
+        EditText k=field("Gemini API key",key);k.setInputType(129);
+        EditText m=field("Gemini model ID",model);
+        button("Apply session settings",false,()->{key=k.getText().toString().trim();model=m.getText().toString().trim();Toast.makeText(this,"Session settings applied",0).show();});
+        label("V 1.0   •   Offline speech by Vosk",13,0xff96abc1);
+    }
+    EditText field(String hint,String value){
+        EditText e=new EditText(this); e.setHint(hint); e.setText(value);
+        e.setTextColor(-1);e.setHintTextColor(0xffaabbd0);page.addView(e);return e;
+    }
+    void begin(){
+        if(PilotService.live==null){Toast.makeText(this,"Enable V control in Accessibility first",1).show();return;}
+        if(checkSelfPermission(RECORD_AUDIO)!=0 || (Build.VERSION.SDK_INT>=33 && checkSelfPermission(POST_NOTIFICATIONS)!=0)){
+            requestPermissions(Build.VERSION.SDK_INT>=33?new String[]{RECORD_AUDIO,POST_NOTIFICATIONS}:new String[]{RECORD_AUDIO},42);
+        }else startMic();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==42 && checkSelfPermission(RECORD_AUDIO)==0)startMic();
+    }
+    void startMic(){
+        if(PilotService.live==null)return;
+        PilotService.live.cancel(); PilotService.live.showBubble();
+        try{startForegroundService(new Intent(this,WakeService.class));}
+        catch(RuntimeException e){Toast.makeText(this,"Cannot start microphone",1).show();}
+    }
+    final Runnable tick=new Runnable(){public void run(){refresh();state.postDelayed(this,800);}};
+    void refresh(){
+        WakeService w=WakeService.current;
+        state.setText(w!=null?w.state:PilotService.live==null?"V control is off":"Ready  •  Microphone off");
+        toggle.setText(w!=null?"Stop listening":"Start Hey V");
+    }
+    @Override protected void onResume(){super.onResume();tick.run();}
+    @Override protected void onPause(){state.removeCallbacks(tick);super.onPause();}
 }

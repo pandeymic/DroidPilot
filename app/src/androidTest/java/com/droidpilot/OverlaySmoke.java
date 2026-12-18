@@ -40,6 +40,14 @@ public class OverlaySmoke extends Instrumentation {
     boolean label(AccessibilityNodeInfo n,String s){return n.getText()!=null && s.equalsIgnoreCase(n.getText().toString());}
     void click(AccessibilityNodeInfo n){require(n.isEnabled() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK),"Click failed: "+n);}
     void pass(String s){System.out.println("PASS: "+s);}
+    String decode(Voice engine,String sample,boolean active) throws Exception {
+        try(InputStream in=getContext().getAssets().open(sample+".pcm")){
+            byte[] audio=in.readAllBytes();
+            String result=engine.feed(audio,audio.length,active,true);
+            System.out.println("Audio "+sample+" -> "+result);
+            return result;
+        }
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -56,13 +64,13 @@ public class OverlaySmoke extends Instrumentation {
             shell("settings put secure enabled_accessibility_services com.droidpilot/com.droidpilot.PilotService");
             shell("settings put secure accessibility_enabled 1");
             shell("am start -W -a android.settings.DEVICE_INFO_SETTINGS");
-            click(find(true,n->label(n,"Pilot")));
-            AccessibilityNodeInfo field=find(true,n->"DroidPilot command input".contentEquals(n.getContentDescription()==null?"":n.getContentDescription()));
-            pass("floating Pilot panel opened");
+            click(find(true,n->label(n,"V")));
+            AccessibilityNodeInfo field=find(true,n->"V command input".contentEquals(n.getContentDescription()==null?"":n.getContentDescription()));
+            pass("floating V panel opened");
             Bundle value=new Bundle();
             value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"Open Settings");
             require(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value),"Command entry failed");
-            find(true,n->"DroidPilot command input".contentEquals(n.getContentDescription()==null?"":n.getContentDescription()) && label(n,"Open Settings"));
+            find(true,n->"V command input".contentEquals(n.getContentDescription()==null?"":n.getContentDescription()) && label(n,"Open Settings"));
             pass("command entered");
             click(find(true,n->label(n,"Fast local plan")));
             find(true,n->n.getText()!=null && n.getText().toString().contains("Proposed: open settings"));
@@ -73,7 +81,27 @@ public class OverlaySmoke extends Instrumentation {
             while(!mainSettings() && SystemClock.uptimeMillis()<end)SystemClock.sleep(400);
             require(mainSettings(),"Main Settings did not become foreground after approval");
             pass("approved action opened main Settings");
-            result.putString("stream","SMOKE_PASS");
+            require(!Voice.isWake("hey") && !Voice.isWake("hey v pay"),"Loose wake match");
+            require(!GoalRun.safeProposal("tap","Pay"),"Unsafe tap");
+            require(Planner.local("open WhatsApp").getString("value").equals("WhatsApp"),"App name");
+            try(Voice voice=new Voice(getTargetContext())){
+                require(!Voice.isWake(decode(voice,"hello world",false)),"False wake");
+                String wake=decode(voice,"hey vee",false);
+                require(Voice.isWake(wake),"Wake phrase failed: "+wake);
+                runOnMainSync(()->PilotService.live.voiceCard("Listening…","Voice test"));
+                find(true,n->label(n,"Dismiss"));
+                String command=decode(voice,"open settings",true);
+                require(command.equals("open settings"),"Command recognition failed: "+command);
+                shell("am start -W -a android.settings.DEVICE_INFO_SETTINGS");
+                require(!mainSettings(),"Expected device info");
+                runOnMainSync(()->PilotService.live.voiceCommand(command));
+                long limit=SystemClock.uptimeMillis()+15000;
+                while(!mainSettings() && SystemClock.uptimeMillis()<limit)SystemClock.sleep(300);
+                require(mainSettings(),"Voice command did not open Settings");
+                click(find(true,n->label(n,"Dismiss")));
+                find(true,n->label(n,"V"));
+            }
+            result.putString("stream","VOICE_PASS SMOKE_PASS");
             finish(-1,result);
         }catch(Throwable t){result.putString("stream",android.util.Log.getStackTraceString(t));finish(0,result);}
     }

@@ -7,7 +7,7 @@ try:
     result=adb("shell","am","instrument","-w","-r","com.droidpilot.test/com.droidpilot.OverlaySmoke").decode(errors="replace")
     print(result,flush=True)
     (out/"instrumentation.txt").write_text(result)
-    assert "SMOKE_PASS" in result and "INSTRUMENTATION_CODE: -1" in result, "Overlay smoke failed"
+    assert "VOICE_PASS" in result and "SMOKE_PASS" in result and "INSTRUMENTATION_CODE: -1" in result, "Overlay smoke failed"
 finally:
     try: (out/"logcat.txt").write_bytes(adb("logcat","-d","-t","2000"))
     except Exception: pass
