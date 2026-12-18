@@ -1,4 +1,4 @@
-# V 1.1 for Android
+# V 1.2 for Android
 
 Enable **V control** in Accessibility, return to V and choose **Start Hey V**. Grant microphone and notification access. Wait for standby. Say **Hey V** by itself and pause until the central listening card appears.
 
@@ -22,3 +22,7 @@ Use the V bubble with **Run sequence** or speak commands separated by “then”
 For a free-form goal, enter a Gemini key in V, open the target app, tap V and choose **Run AI task**. V requests approval before sending visible accessibility text and your goal to Gemini for each app transition. During that task, later screens in the approved app can be shared automatically. V may go back or scroll, and asks before other supported actions. Avoid private content. Automated screen checks are imperfect. No screenshot or pixel-based control is implemented. The task stops on unchanged screens, repeats, two minutes or eight actions. A screen change does not prove success. Check the result.
 
 The emulator uses synthetic speech and a scripted planner for repeatable tests without a Gemini key. The Settings timing measures from an injected command to a visible approval button including UI polling. It excludes speech recognition and network latency.
+
+## Timing in 1.2
+
+The emulator runs the Settings sequence three times. The instrumentation stream reports milliseconds for the original UI observation (400 ms polling), internal proposal preparation, and first action dispatch. These overlap. Do not add the times together. The screen checker uses accessibility callbacks with a timer fallback and requires two matching changed snapshots. Speech input uses 40 ms frames with final recognition required. If you pause mid-command, verify the transcript before approving a step.

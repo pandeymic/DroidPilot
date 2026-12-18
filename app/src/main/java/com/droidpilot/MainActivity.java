@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
         EditText k=field("Gemini API key",key);k.setInputType(129);
         EditText m=field("Gemini model ID",model);
         button("Apply session settings",false,()->{key=k.getText().toString().trim();model=m.getText().toString().trim();Toast.makeText(this,"Session settings applied",0).show();});
-        label("V 1.1   •   Offline speech by Vosk",13,0xff96abc1);
+        label("V 1.2   •   Offline speech by Vosk",13,0xff96abc1);
     }
     EditText field(String hint,String value){
         EditText e=new EditText(this); e.setHint(hint); e.setText(value);

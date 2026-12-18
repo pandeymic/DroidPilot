@@ -7,6 +7,7 @@ import org.vosk.Recognizer;
 import org.json.JSONObject;
 
 final class Voice implements AutoCloseable {
+    static final int FRAME_BYTES=1280; // 40 ms of 16 kHz mono PCM16
     static final String MODEL = "vosk-model-small-en-us-0.15";
     private final Model model;
     private final Recognizer wake, command, navigation;
@@ -40,6 +41,10 @@ final class Voice implements AutoCloseable {
         model = new Model(install(c));
         wake = new Recognizer(model, 16000f, "[\"hey v\",\"hey vee\",\"[unk]\"]");
         command = new Recognizer(model, 16000f);
+        // Require a final result even for short commands. Leave more room for
+        // natural pauses in dictation than in the two-word wake phrase.
+        wake.setEndpointerDelays(5f,0.24f,20f);
+        command.setEndpointerDelays(5f,0.42f,30f);
         // Decode short controls separately so names in free dictation do not
         // displace common controls. Keep an unknown token for unrelated speech.
         navigation = new Recognizer(model, 16000f, new org.json.JSONArray(java.util.Arrays.asList(

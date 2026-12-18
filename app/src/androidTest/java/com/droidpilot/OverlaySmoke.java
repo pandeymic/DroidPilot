@@ -44,8 +44,8 @@ public class OverlaySmoke extends Instrumentation {
         try(InputStream in=getContext().getAssets().open(sample+".pcm")){
             byte[] audio=in.readAllBytes();
             String result="";
-            for(int offset=0;offset<audio.length;offset+=3200){
-                int end=Math.min(offset+3200,audio.length);
+            for(int offset=0;offset<audio.length;offset+=Voice.FRAME_BYTES){
+                int end=Math.min(offset+Voice.FRAME_BYTES,audio.length);
                 byte[] chunk=java.util.Arrays.copyOfRange(audio,offset,end);
                 result=engine.feed(chunk,chunk.length,active,end==audio.length);
                 if(!result.isEmpty())break;
@@ -112,12 +112,25 @@ public class OverlaySmoke extends Instrumentation {
             boolean refused=false;
             try{TaskFlow.parse("open settings then tap Pay");}catch(Exception expected){refused=true;}
             require(refused,"Reject risky sequence before launch");
+            long[] observed=new long[3],review=new long[3],dispatch=new long[3];
+            for(int trial=0;trial<3;trial++){
             shell("am start -W -a android.settings.DEVICE_INFO_SETTINGS");
             long started=SystemClock.elapsedRealtime();
             runOnMainSync(()->PilotService.live.voiceCommand("open settings then tap Network & internet"));
             find(true,n->label(n,"Approve step"));
-            long elapsed=SystemClock.elapsedRealtime()-started;
+            observed[trial]=SystemClock.elapsedRealtime()-started;
+            int index=trial;
+            runOnMainSync(()->{
+                TaskFlow flow=PilotService.live.flow;
+                review[index]=flow.reviewMs;
+                dispatch[index]=flow.dispatchMs;
+            });
             require(mainSettings(),"Second step ran without approval");
+            if(trial<2){
+                click(find(true,n->label(n,"Stop task")));
+                find(true,n->label(n,"V"));
+            }
+            }
             click(find(true,n->label(n,"Approve step")));
             find(true,n->n.getText()!=null&&n.getText().toString().contains("Sequence ended"));
             require(!mainSettings(),"Tap did not navigate");
@@ -145,7 +158,7 @@ public class OverlaySmoke extends Instrumentation {
             click(find(true,n->label(n,"Stop task")));
             find(true,n->label(n,"V"));
             require(mainSettings(),"Cancelled search executed");
-            result.putString("stream","VOICE_PASS SMOKE_PASS FLOW_PASS settings_to_review_ms="+elapsed);
+            result.putString("stream","VOICE_PASS SMOKE_PASS FLOW_PASS settings_to_review_ms="+java.util.Arrays.toString(observed)+" internal_review_ms="+java.util.Arrays.toString(review)+" dispatch_ms="+java.util.Arrays.toString(dispatch));
 
             finish(-1,result);
         }catch(Throwable t){result.putString("stream",android.util.Log.getStackTraceString(t));finish(0,result);}

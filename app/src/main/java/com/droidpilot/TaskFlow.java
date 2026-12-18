@@ -28,6 +28,11 @@ final class TaskFlow {
     Button confirm;
     Runnable decision;
     boolean finished;
+    long reviewMs,dispatchMs;
+    private String baseline, candidate;
+    private long deadline, earliest, scheduled;
+    private final Runnable probe=this::checkScreen;
+    private static final int STABLE_MS=48, FALLBACK_MS=105;
 
     TaskFlow(PilotService service,String task,List<JSONObject> actions){
         p=service; goal=task; steps=actions; cloud=actions==null;
@@ -116,6 +121,7 @@ final class TaskFlow {
     void finish(String message){
         if(p.flow!=this||finished)return;
         finished=true;
+        cancelProbe();
         p.h.removeCallbacks(expire);
         if(p.job!=null){p.job.cancel(true);p.job=null;}
         clearDecision();
@@ -123,11 +129,12 @@ final class TaskFlow {
         Button close=(Button)p.panel.getChildAt(p.panel.getChildCount()-1);
         close.setText("Dismiss");
     }
-    void next(){
+    void next(){advance(null);}
+    void advance(Snapshot verified){
         if(!alive())return;
         if(!cloud&&count==steps.size()){finish("Sequence ended. Check the result.");return;}
         if(count>=LIMIT){finish("Step limit reached.");return;}
-        Snapshot s=p.snapshot();
+        Snapshot s=verified==null?p.snapshot():verified;
         if(!cloud){propose(s,steps.get(count));return;}
         if(s.truncated||!p.safe(s)||s.pkg.equals("null")||s.items.length()==0){
             finish("No readable screen or private content detected.");return;
@@ -137,7 +144,7 @@ final class TaskFlow {
                 "Allow this app",()->{
                     Snapshot current=p.snapshot();
                     if(!s.pkg.equals(current.pkg)){finish("App changed. Start again.");return;}
-                    allowedPackage=s.pkg; next();
+                    allowedPackage=s.pkg; advance(current);
                 });
             return;
         }
@@ -163,18 +170,21 @@ final class TaskFlow {
         String label="Step "+(count+1)+"  •  "+k+" "+v;
         if(search(k)||k.equals("tap")||k.equals("type")||(cloud&&!k.equals("scroll")&&!k.equals("back"))){
             if(v.length()>100||v.contains("\n")||v.contains("\r")){finish("Long content requires manual review.");return;}
+            reviewMs=SystemClock.elapsedRealtime()-start;
             ask(label+"\n"+(search(k)?"This sends your search online.":"Check the target in "+s.pkg),
-                "Approve step",()->dispatch(s,a));
-        }else dispatch(s,a);
+                "Approve step",()->dispatch(s,a,true));
+        }else dispatch(s,a,false);
     }
     boolean same(Snapshot before){
         Snapshot now=p.snapshot();
         return before.signature().equals(now.signature())&&before.sensitive==now.sensitive;
     }
-    void dispatch(Snapshot before,JSONObject a){
+    void dispatch(Snapshot before,JSONObject a,boolean reviewed){
         if(!alive())return;
         String k=a.optString("action"),v=a.optString("value");
-        if((cloud||!p.screenIndependent(a))&&!same(before)){finish("Screen changed. Task stopped.");return;}
+        // Only approval yields control between propose and dispatch. Cloud
+        // results have already been checked on this same main-thread turn.
+        if(reviewed&&!same(before)){finish("Screen changed. Task stopped.");return;}
         boolean ok;
         try{
             if(search(k)){
@@ -183,20 +193,49 @@ final class TaskFlow {
             }else ok=p.act(a);
         }catch(RuntimeException e){ok=false;}
         if(!ok){finish("Could not perform "+k+". Check the target.");return;}
+        if(count==0)dispatchMs=SystemClock.elapsedRealtime()-start;
         count++;
         history.append(k).append(' ').append(v).append(" / ");
         p.status.setText("V  •  Step "+count+"\n"+k+" "+v);
-        settle(before.signature(),null,SystemClock.elapsedRealtime()+4000);
+        baseline=before.signature();
+        candidate=null;
+        long now=SystemClock.uptimeMillis();
+        deadline=now+4000;
+        earliest=now+24;
+        schedule(now+65);
     }
-    void settle(String before,String previous,long deadline){
-        p.h.postDelayed(()->{
-            if(!alive())return;
-            Snapshot now=p.snapshot();
-            String sig=now.signature();
-            if(!now.pkg.isEmpty()&&!now.pkg.equals("null")&&now.items.length()>0&&
-               !sig.equals(before)&&sig.equals(previous)){next();return;}
-            if(SystemClock.elapsedRealtime()>=deadline){finish("Could not verify a screen change. Check the result.");return;}
-            settle(before,sig,deadline);
-        },previous==null?150:110);
+    void cancelProbe(){
+        p.h.removeCallbacks(probe);
+        baseline=candidate=null;
+        scheduled=0;
+    }
+    void screenEvent(){
+        if(baseline==null)return;
+        schedule(Math.max(earliest,SystemClock.uptimeMillis()+10));
+    }
+    private void schedule(long when){
+        if(scheduled!=0 && scheduled<=when)return;
+        if(scheduled!=0)p.h.removeCallbacks(probe);
+        scheduled=when;
+        p.h.postAtTime(probe,when);
+    }
+    private void checkScreen(){
+        scheduled=0;
+        if(baseline==null||!alive())return;
+        Snapshot now=p.snapshot();
+        String sig=now.signature();
+        long time=SystemClock.uptimeMillis();
+        if(time>=deadline){finish("Could not verify a screen change. Check the result.");return;}
+        boolean changed=!now.pkg.isEmpty()&&!now.pkg.equals("null")&&
+            now.items.length()>0&&!sig.equals(baseline);
+        if(changed&&sig.equals(candidate)){
+            cancelProbe();
+            advance(now);
+            return;
+        }
+        candidate=changed?sig:null;
+        // Events may bring the first check forward, never the stability check.
+        earliest=time+(changed?STABLE_MS:32);
+        schedule(changed?earliest:time+FALLBACK_MS);
     }
 }

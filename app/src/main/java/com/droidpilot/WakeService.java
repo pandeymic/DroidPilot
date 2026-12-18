@@ -62,7 +62,7 @@ public class WakeService extends Service {
             mic.startRecording();
             if (mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
             main.post(() -> { if (!stopped) sleepMode(); });
-            byte[] buffer = new byte[3200];
+            byte[] buffer = new byte[Voice.FRAME_BYTES];
             while (!stopped) {
                 int token = epoch;
                 int n = mic.read(buffer,0,buffer.length);
