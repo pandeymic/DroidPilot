@@ -43,7 +43,13 @@ public class OverlaySmoke extends Instrumentation {
     String decode(Voice engine,String sample,boolean active) throws Exception {
         try(InputStream in=getContext().getAssets().open(sample+".pcm")){
             byte[] audio=in.readAllBytes();
-            String result=engine.feed(audio,audio.length,active,true);
+            String result="";
+            for(int offset=0;offset<audio.length;offset+=3200){
+                int end=Math.min(offset+3200,audio.length);
+                byte[] chunk=java.util.Arrays.copyOfRange(audio,offset,end);
+                result=engine.feed(chunk,chunk.length,active,end==audio.length);
+                if(!result.isEmpty())break;
+            }
             System.out.println("Audio "+sample+" -> "+result);
             return result;
         }

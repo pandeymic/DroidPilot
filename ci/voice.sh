@@ -9,5 +9,5 @@ sudo apt-get update -qq
 sudo apt-get install -y espeak-ng sox
 for word in 'hey vee' 'open settings' 'hello world'; do
   espeak-ng -v en-us -s 135 -w /tmp/v.wav "$word"
-  sox /tmp/v.wav -r 16000 -c 1 -b 16 -e signed-integer -L -t raw "app/src/androidTest/assets/$word.pcm" pad 0.3 1.0
+  sox /tmp/v.wav -r 16000 -c 1 -b 16 -e signed-integer -L -t raw "app/src/androidTest/assets/$word.pcm" pad 0.3 1.8
 done
