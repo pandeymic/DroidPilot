@@ -28,14 +28,29 @@ final class Voice implements AutoCloseable {
         return "";
     }
 
-    private String standby(String constrained) throws Exception {
+    String wakeDiagnostic="";
+    private String standby(String constrained, JSONObject result) throws Exception {
         try {
+            wakeDiagnostic="wake tokens="+constrained;
             if (overflow || used == 0) return "";
             if (isWake(constrained)) return constrained;
             if (!constrained.startsWith("hey v ") && !constrained.startsWith("hey vee ")) return "";
+            // Only exact, short navigation phrases can use the grammar directly.
+            if (inline(constrained).matches("open (settings|chrome|youtube|instagram)|go (home|back)|scroll (up|down)|recent apps"))
+                return constrained;
+            org.json.JSONArray times=result.optJSONArray("result");
+            if(times==null || times.length()<3) return "";
+            // Start at the end of the second word. The general recognizer
+            // need not agree on the spelling of the name V.
+            int offset=(int)(times.getJSONObject(1).getDouble("end")*16000)*2;
+            if(offset<0 || offset>=used)return "";
+            int remaining=used-offset;
+            System.arraycopy(speech,offset,speech,0,remaining);
             command.reset();
-            command.acceptWaveForm(speech, used);
-            String full = new JSONObject(command.getFinalResult()).optString("text").trim();
+            command.acceptWaveForm(speech,remaining);
+            String tail=new JSONObject(command.getFinalResult()).optString("text").trim();
+            wakeDiagnostic+="; command length="+tail.length();
+            String full="hey v "+tail;
             return inline(full).isEmpty() ? "" : full;
         } finally {
             clearSpeech();
@@ -74,7 +89,17 @@ final class Voice implements AutoCloseable {
 
     Voice(Context c) throws IOException {
         model = new Model(install(c));
-        wake = new Recognizer(model, 16000f, "[\"hey v\",\"hey vee\",\"hey v open\",\"hey vee open\",\"hey v search\",\"hey vee search\",\"[unk]\"]");
+        java.util.List<String> phrases=new java.util.ArrayList<>();
+        for(String prefix:new String[]{"hey v","hey vee"}){
+            phrases.add(prefix);
+            for(String phrase:new String[]{"open settings","open chrome","open youtube",
+                    "open instagram","go home","go back","scroll up","scroll down",
+                    "recent apps","search","tap","type","ask","launch","click"})
+                phrases.add(prefix+" "+phrase);
+        }
+        phrases.add("[unk]");
+        wake = new Recognizer(model,16000f,new org.json.JSONArray(phrases).toString());
+        wake.setWords(true);
         command = new Recognizer(model, 16000f);
         // Require a final result even for short commands. Leave more room for
         // natural pauses in dictation than in the two-word wake phrase.
@@ -112,9 +137,9 @@ final class Voice implements AutoCloseable {
         boolean complete = decoder.acceptWaveForm(pcm, length);
         if (active) navigation.acceptWaveForm(pcm, length);
         if (!complete && !finish) return "";
-        String json = complete ? decoder.getResult() : decoder.getFinalResult();
+        String json = active && complete ? decoder.getResult() : decoder.getFinalResult();
         String free = new JSONObject(json).optString("text").trim();
-        if (!active) return standby(free);
+        if (!active) return standby(free,new JSONObject(json));
         String limited = new JSONObject(navigation.getFinalResult()).optString("text").trim();
         navigation.reset();
         if (free.isEmpty() || free.matches("^(tap|click|type) .*")) return free;

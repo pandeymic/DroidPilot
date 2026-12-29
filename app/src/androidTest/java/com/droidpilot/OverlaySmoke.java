@@ -101,7 +101,7 @@ public class OverlaySmoke extends Instrumentation {
             try(Voice voice=new Voice(getTargetContext())){
                 require(!Voice.isWake(decode(voice,"hello world",false)),"False wake");
                 String together=decode(voice,"hey vee open settings",false);
-                require(Voice.inline(together).equals("open settings"),"Combined wake failed: "+together);
+                require(Voice.inline(together).equals("open settings"),"Combined wake failed: "+together+" "+voice.wakeDiagnostic);
                 String wake=decode(voice,"hey vee",false);
                 require(Voice.isWake(wake),"Wake phrase failed: "+wake);
                 runOnMainSync(()->PilotService.live.voiceCard("Listening…","Voice test"));
