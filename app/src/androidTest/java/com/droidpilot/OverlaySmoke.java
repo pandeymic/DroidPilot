@@ -87,11 +87,21 @@ public class OverlaySmoke extends Instrumentation {
             while(!mainSettings() && SystemClock.uptimeMillis()<end)SystemClock.sleep(400);
             require(mainSettings(),"Main Settings did not become foreground after approval");
             pass("approved action opened main Settings");
+            require(Voice.inline("hey vee open settings").equals("open settings"),"Inline wake");
+            require(Voice.inline("hey v open youtube and search for music").equals("open youtube and search for music"),"Lost search");
+            require(Voice.inline("hey v pay").isEmpty()&&Voice.inline("say hey v open settings").isEmpty(),"False inline wake");
+            PilotService.Snapshot proof=new PilotService.Snapshot();
+            proof.items.put(new org.json.JSONObject().put("label","Network & internet"));
+            require(TaskFlow.evidence(proof,"Network & internet")&&!TaskFlow.evidence(proof,"Network"),"Partial evidence");
+            proof.sensitive=true;
+            require(!TaskFlow.evidence(proof,"Network & internet"),"Private evidence");
             require(!Voice.isWake("hey") && !Voice.isWake("hey v pay"),"Loose wake match");
             require(!GoalRun.safeProposal("tap","Pay"),"Unsafe tap");
             require(Planner.local("open WhatsApp").getString("value").equals("WhatsApp"),"App name");
             try(Voice voice=new Voice(getTargetContext())){
                 require(!Voice.isWake(decode(voice,"hello world",false)),"False wake");
+                String together=decode(voice,"hey vee open settings",false);
+                require(Voice.inline(together).equals("open settings"),"Combined wake failed: "+together);
                 String wake=decode(voice,"hey vee",false);
                 require(Voice.isWake(wake),"Wake phrase failed: "+wake);
                 runOnMainSync(()->PilotService.live.voiceCard("Listening…","Voice test"));
@@ -140,14 +150,14 @@ public class OverlaySmoke extends Instrumentation {
             runOnMainSync(()->{
                 MainActivity.key="test-only";
                 PilotService.live.brain=(key,model,task,pkg,items)->calls.incrementAndGet()==1?
-                    Planner.make("back",""):Planner.make("done","Reached settings");
+                    Planner.make("back",""):Planner.make("done",calls.get()==2?"Reached settings":"Network & internet");
                 PilotService.live.startTask("Return to Settings",true);
             });
             find(true,n->label(n,"Allow this app"));
             require(calls.get()==0,"Planned before consent");
             click(find(true,n->label(n,"Allow this app")));
             find(true,n->n.getText()!=null&&n.getText().toString().contains("Reached settings"));
-            require(calls.get()==2&&mainSettings(),"No fresh planning after navigation");
+            require(calls.get()==3&&mainSettings(),"No fresh planning after navigation");
             click(find(true,n->label(n,"Dismiss")));
             runOnMainSync(()->{
                 MainActivity.key="";

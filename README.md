@@ -1,4 +1,12 @@
-# V 1.2 for Android
+# V 2.0 beta for Android
+
+Try “Hey V open Settings” without a pause. Standby keeps up to 20 seconds of the current utterance in volatile memory for offline decoding. Only final results can dispatch commands. If the combined phrase is missed, use the two-part flow below.
+
+Run AI task defaults to Gemini. To use OpenAI Chat Completions, enable the OpenAI checkbox, enter its separate key and a JSON-capable model ID, then apply session settings. Provider selection is fixed for that task. Other AI features still use Gemini. A second request checks completion against an exact visible label. The label may be coincidental, so verify important results yourself. A failed action or stale screen can prompt one user-approved replan. Prior actions may already have taken effect.
+
+On Android 14+ a blocked AI task or empty accessible window may offer a window preview. Check for private data before capture and again before sending. Send once shares the entire captured app window and goal with the selected provider for a manual hint. A vision-capable model is required. No image is saved to disk or used to trigger clicks. Stop task discards an unsent preview. Sharing cannot be undone.
+
+## Getting started
 
 Enable **V control** in Accessibility, return to V and choose **Start Hey V**. Grant microphone and notification access. Wait for standby. Say **Hey V** by itself and pause until the central listening card appears.
 
@@ -7,7 +15,7 @@ Enable **V control** in Accessibility, return to V and choose **Start Hey V**. G
 * Say **cancel** to dismiss, or **stop listening** while the card is open to end the session. After 18 seconds of inactivity V returns to standby. Stop anytime from V or the notification. Screen off ends listening. Restart manually after unlocking.
 * Tap the V bubble for manual tools. Minimize to resume wake detection. One-shot Android recognition (Hindi or English) stops hands-free mode and may use network services.
 
-Offline English recognition uses the microphone continuously during standby. It does not identify the speaker. Nearby audio may activate it. V does not save microphone recordings. Optional AI planning sends instructions and visible UI text to Gemini. Saved goals and drafts remain locally until cleared. Avoid private or financial screens. Screen checks are heuristic.
+Offline English recognition uses the microphone continuously during standby. It does not identify the speaker. Nearby audio may activate it. V does not write microphone recordings to disk. Optional AI planning sends instructions and visible UI text to the selected provider. Saved goals and drafts remain locally until cleared. Avoid private or financial screens. Screen checks are heuristic.
 
 ## Build and test
 
@@ -19,7 +27,7 @@ Uses Alpha Cephei Vosk and vosk-model-small-en-us-0.15 under Apache 2.0 (https:/
 
 Use the V bubble with **Run sequence** or speak commands separated by “then”. Try “open Settings then scroll down”, “search Maps for coffee” or “open YouTube and search for guitar lessons”. Search links require approval before leaving the device. Taps require a unique exact label. Review typing carefully because it replaces a focused field. Use Stop task on the floating strip to cancel remaining steps. Previously dispatched actions cannot be undone.
 
-For a free-form goal, enter a Gemini key in V, open the target app, tap V and choose **Run AI task**. V requests approval before sending visible accessibility text and your goal to Gemini for each app transition. During that task, later screens in the approved app can be shared automatically. V may go back or scroll, and asks before other supported actions. Avoid private content. Automated screen checks are imperfect. No screenshot or pixel-based control is implemented. The task stops on unchanged screens, repeats, two minutes or eight actions. A screen change does not prove success. Check the result.
+For a free-form goal, configure a provider key in V, open the target app, tap V and choose **Run AI task**. V requests approval before sending visible accessibility text and your goal to the provider for each app transition. During that task, later screens in the approved app can be shared automatically. V may go back or scroll, and asks before other supported actions. Avoid private content. Automated screen checks are imperfect. Images are advisory only. The task stops on unchanged screens, repeats, two minutes or eight actions. A screen change does not prove success. Check the result.
 
 The emulator uses synthetic speech and a scripted planner for repeatable tests without a Gemini key. The Settings timing measures from an injected command to a visible approval button including UI polling. It excludes speech recognition and network latency.
 

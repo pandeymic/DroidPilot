@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable;
 import static android.Manifest.permission.*;
 
 public class MainActivity extends Activity {
+    static volatile String aiKey="", aiModel="gpt-4.1-mini";
+    static volatile boolean openAI;
     static volatile String key="", model="gemini-2.5-flash";
     LinearLayout page;
     TextView state;
@@ -42,7 +44,7 @@ public class MainActivity extends Activity {
         label("V    /    VOICE CONTROL",15,0xff67f4d0);
         label("Say “Hey V”",34,0xffffffff);
         state=label("",16,0xff67f4d0);
-        label("Enable V control, then start listening. Wait for the listening panel before giving a command.",16,0xffd3dfed);
+        label("Enable V control, then start listening. Try “Hey V open Settings” in one breath, or pause after “Hey V”.",16,0xffd3dfed);
         button("Open Accessibility settings",false,()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         toggle=button("Start Hey V",true,()->{
             if(WakeService.current!=null){WakeService.current.halt();refresh();}
@@ -55,16 +57,23 @@ public class MainActivity extends Activity {
         label("Try “open Wi-Fi settings”, “open Bluetooth settings” or “open display settings”. V opens the page directly. Change the setting yourself.",16,0xffd3dfed);
         label("Multi-step tasks",21,0xffffffff);
         label("Say “open Settings then scroll down” or “search YouTube for guitar lessons”. You can also tap V, enter a task and choose Run sequence. Searches, taps and typing pause for review. Use Stop task to interrupt.",16,0xffd3dfed);
-        label("Run AI task uses Gemini to plan from visible text. Approve each app before sharing its screens. V checks for changes after every step and stops after eight actions.",15,0xffd3dfed);
+        label("Run AI task uses your selected provider to plan from visible text. Approve each app before sharing its screens. V checks for changes after every step and stops after eight actions.",15,0xffd3dfed);
         label("Privacy & permissions",21,0xffffffff);
         label("Hands-free English uses the microphone continuously on this device until stopped or the screen turns off. Anyone nearby can trigger navigation. V can read visible text to carry out commands. Avoid private screens. Tap the V bubble for manual controls. Android’s one-shot speech provider may process audio online.",15,0xffd3dfed);
         button("Grant microphone permission",false,()->requestPermissions(new String[]{RECORD_AUDIO},41));
         label("Optional AI planning",21,0xffffffff);
-        label("AI planning sends the instruction and visible text to Google Gemini. The key stays in memory. Saved goals remain on this device until cleared.",15,0xffd3dfed);
+        label("Run AI task shares your goal and visible text with the selected service. Optional window images require separate approval. Other AI tools use Gemini. The key stays in memory. Saved goals remain on this device until cleared.",15,0xffd3dfed);
         EditText k=field("Gemini API key",key);k.setInputType(129);
         EditText m=field("Gemini model ID",model);
-        button("Apply session settings",false,()->{key=k.getText().toString().trim();model=m.getText().toString().trim();Toast.makeText(this,"Session settings applied",0).show();});
-        label("V 1.2   •   Offline speech by Vosk",13,0xff96abc1);
+        CheckBox provider=new CheckBox(this);
+        provider.setText("Use OpenAI for Run AI task");
+        provider.setTextColor(0xffffffff);
+        provider.setChecked(openAI);
+        page.addView(provider);
+        EditText alt=field("OpenAI API key",aiKey); alt.setInputType(129);
+        EditText mid=field("OpenAI model ID",aiModel);
+        button("Apply session settings",false,()->{openAI=provider.isChecked();aiKey=alt.getText().toString().trim();aiModel=mid.getText().toString().trim();key=k.getText().toString().trim();model=m.getText().toString().trim();Toast.makeText(this,"Session settings applied",0).show();});
+        label("V 2.0 beta   •   Offline speech by Vosk",13,0xff96abc1);
     }
     EditText field(String hint,String value){
         EditText e=new EditText(this); e.setHint(hint); e.setText(value);

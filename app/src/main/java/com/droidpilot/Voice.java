@@ -12,6 +12,41 @@ final class Voice implements AutoCloseable {
     private final Model model;
     private final Recognizer wake, command, navigation;
     private boolean active;
+    // A bounded in-memory utterance lets standby run only the cheap decoder.
+    private final byte[] speech = new byte[32000 * 20];
+    private int used;
+    private boolean overflow;
+
+    static String inline(String words) {
+        for (String prefix : new String[]{"hey v ", "hey vee "}) {
+            if (words.startsWith(prefix)) {
+                String tail = words.substring(prefix.length()).trim();
+                if (tail.matches("(open|launch|search|go|scroll|tap|click|type|ask|recent) .+"))
+                    return tail;
+            }
+        }
+        return "";
+    }
+
+    private String standby(String constrained) throws Exception {
+        try {
+            if (overflow || used == 0) return "";
+            if (isWake(constrained)) return constrained;
+            if (!constrained.startsWith("hey v ") && !constrained.startsWith("hey vee ")) return "";
+            command.reset();
+            command.acceptWaveForm(speech, used);
+            String full = new JSONObject(command.getFinalResult()).optString("text").trim();
+            return inline(full).isEmpty() ? "" : full;
+        } finally {
+            clearSpeech();
+        }
+    }
+
+    private void clearSpeech() {
+        java.util.Arrays.fill(speech, 0, used, (byte)0);
+        used = 0;
+        overflow = false;
+    }
 
     static synchronized String install(Context context) throws IOException {
         File root = new File(context.getFilesDir(), MODEL);
@@ -39,7 +74,7 @@ final class Voice implements AutoCloseable {
 
     Voice(Context c) throws IOException {
         model = new Model(install(c));
-        wake = new Recognizer(model, 16000f, "[\"hey v\",\"hey vee\",\"[unk]\"]");
+        wake = new Recognizer(model, 16000f, "[\"hey v\",\"hey vee\",\"hey v open\",\"hey vee open\",\"hey v search\",\"hey vee search\",\"[unk]\"]");
         command = new Recognizer(model, 16000f);
         // Require a final result even for short commands. Leave more room for
         // natural pauses in dictation than in the two-word wake phrase.
@@ -60,10 +95,18 @@ final class Voice implements AutoCloseable {
 
     String feed(byte[] pcm, int length, boolean listening, boolean finish) throws Exception {
         if (active != listening) {
+            clearSpeech();
             wake.reset();
             command.reset();
             navigation.reset();
             active = listening;
+        }
+        if (!active) {
+            if (length > speech.length - used) overflow = true;
+            else if (!overflow) {
+                System.arraycopy(pcm, 0, speech, used, length);
+                used += length;
+            }
         }
         Recognizer decoder = active ? command : wake;
         boolean complete = decoder.acceptWaveForm(pcm, length);
@@ -71,7 +114,7 @@ final class Voice implements AutoCloseable {
         if (!complete && !finish) return "";
         String json = complete ? decoder.getResult() : decoder.getFinalResult();
         String free = new JSONObject(json).optString("text").trim();
-        if (!active) return free;
+        if (!active) return standby(free);
         String limited = new JSONObject(navigation.getFinalResult()).optString("text").trim();
         navigation.reset();
         if (free.isEmpty() || free.matches("^(tap|click|type) .*")) return free;
@@ -83,6 +126,7 @@ final class Voice implements AutoCloseable {
     }
 
     public void close() {
+        clearSpeech();
         wake.close();
         command.close();
         navigation.close();

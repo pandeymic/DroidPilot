@@ -88,11 +88,15 @@ public class WakeService extends Service {
             return;
         }
         if (!awake) {
-            if (!Voice.isWake(words) || p.expanded) return;
+            String tail = Voice.inline(words);
+            if ((!Voice.isWake(words) && tail.isEmpty()) || p.expanded) return;
             awake = true;
             epoch++;
             notifyState("Listening for a command");
-            p.voiceCard("Listening…","Try “open settings” or “go home”");
+            if (!tail.isEmpty()) {
+                p.voiceCommand(tail);
+                if (!awake || stopped) return;
+            } else p.voiceCard("Listening…","Try “open settings” or “go home”");
         } else if (words.equals("stop listening") || words.equals("turn off")) {
             halt();
             return;
@@ -111,7 +115,7 @@ public class WakeService extends Service {
         if (awake) epoch++;
         awake = false;
         if (PilotService.live!=null) PilotService.live.hideCard();
-        if (!stopped) notifyState("Say “Hey V” and pause");
+        if (!stopped) notifyState("Say “Hey V, open Settings”");
     }
     private void fail() {
         android.widget.Toast.makeText(this,"Voice unavailable. Check the microphone and restart V.",1).show();
